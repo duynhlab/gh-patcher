@@ -1,0 +1,20 @@
+#majorVersion(0)
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: gh-patcher
+  description: This script patches repositories in a GitHub organization based on specific criteria.
+  tags:
+  - go
+  - gitflow
+  annotations:
+    github.com/project-slug: duynhlab/gh-patcher
+    sonarqube.org/project-key: gh-patcher
+    ctcd/path: k8s/gh-patcher
+spec:
+  type: service
+  owner: duynh@duynh.me
+  lifecycle: live
+  maintainers:
+  - team-sre@duynh.me
+  - team-engineer@duynh.me
