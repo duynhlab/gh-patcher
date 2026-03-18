@@ -5,7 +5,7 @@ go 1.24
 require (
 	github.com/caarlos0/env/v6 v6.10.1
 	github.com/google/go-github/v56 v56.0.0
-	github.com/spf13/cobra v1.8.0
+	github.com/spf13/cobra v1.10.2
 	github.com/stretchr/testify v1.11.1
 	go.uber.org/fx v1.24.0
 	go.uber.org/zap v1.27.1
