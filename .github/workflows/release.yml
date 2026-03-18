@@ -74,9 +74,10 @@ jobs:
     needs: build-binaries
     runs-on: ubuntu-latest
     steps:
-      - name: Download all artifacts
+      - name: Download binary artifacts
         uses: actions/download-artifact@v8
         with:
+          pattern: gh-patcher-*
           merge-multiple: true
 
       - name: Create GitHub Release
