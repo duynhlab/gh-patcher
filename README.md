@@ -227,8 +227,21 @@ git push origin v1.0.0
 
 The workflow will:
 1. Build binaries for all 4 platforms in parallel
-2. Create a GitHub Release at the tag with auto-generated release notes
-3. Attach all binaries as downloadable assets
+2. Build and push a Docker image to **GitHub Container Registry** with two tags (kept in sync on every tag push): `ghcr.io/duynhlab/gh-patcher:<tag>` and `ghcr.io/duynhlab/gh-patcher:latest`
+3. Create a GitHub Release at the tag with auto-generated release notes
+4. Attach all binaries as downloadable assets
+
+### Docker image (GHCR)
+
+Every release pushes the image to GHCR with both the version tag and `latest`:
+
+```bash
+# Pull by version (recommended for production)
+docker pull ghcr.io/duynhlab/gh-patcher:v1.0.0
+
+# Or pull latest
+docker pull ghcr.io/duynhlab/gh-patcher:latest
+```
 
 ### Download a release binary
 
