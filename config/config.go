@@ -18,10 +18,10 @@ type Config struct {
 		Org   string `env:"GITHUB_ORG" envDefault:"duynhlab"`
 	}
 	Repo struct {
-		Pattern        string        `env:"REPO_PATTERN" envDefault:"my-repo-.*"`
+		Pattern        string        `env:"REPO_PATTERN" envDefault:".*"`
 		ApiPattern     string        `env:"REPO_API_PATTERN" envDefault:"my-api-.*"`
-		ExcludePattern string        `env:"REPO_EXCLUDE_PATTERN" envDefault:"my-excluded-.*"`
-		MinAge         time.Duration `env:"REPO_MIN_AGE" envDefault:"168h"`
+		ExcludePattern string        `env:"REPO_EXCLUDE_PATTERN" envDefault:"^$"`
+		MinAge         time.Duration `env:"REPO_MIN_AGE" envDefault:"0s"`
 		ListPerPage    int           `env:"REPO_LIST_PER_PAGE" envDefault:"100"`
 		ListFromPage   int           `env:"REPO_LIST_FROM_PAGE" envDefault:"1"`
 		ListToPage     int           `env:"REPO_LIST_TO_PAGE" envDefault:"-1"`
