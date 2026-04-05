@@ -13,29 +13,32 @@ const (
 	StandardBranchRuleset = "gh-standard-branch-ruleset"
 )
 
-var (
-	statusCheckRule = &github.RepositoryRule{
+var pullRequestRule = &github.RepositoryRule{
+	Type: "pull_request",
+	Parameters: mustMarshalParams(map[string]any{
+		"required_approving_review_count":   1,
+		"require_code_owner_review":         true,
+		"require_last_push_approval":        true,
+		"required_review_thread_resolution": true,
+		"dismiss_stale_reviews_on_push":     true,
+	}),
+}
+
+func buildStatusCheckRule(contexts []string) *github.RepositoryRule {
+	checks := make([]map[string]any, len(contexts))
+	for i, ctx := range contexts {
+		checks[i] = map[string]any{"context": ctx}
+	}
+	return &github.RepositoryRule{
 		Type: "required_status_checks",
 		Parameters: mustMarshalParams(map[string]any{
-			"required_status_checks": []map[string]any{
-				{"context": "Check / Test"},
-			},
+			"required_status_checks":             checks,
 			"strict_required_status_checks_policy": true,
 		}),
 	}
-	pullRequestRule = &github.RepositoryRule{
-		Type: "pull_request",
-		Parameters: mustMarshalParams(map[string]any{
-			"required_approving_review_count":   1,
-			"require_code_owner_review":         true,
-			"require_last_push_approval":        true,
-			"required_review_thread_resolution": true,
-			"dismiss_stale_reviews_on_push":     true,
-		}),
-	}
-)
+}
 
-func getStandardBranchRuleset() *github.Ruleset {
+func getStandardBranchRuleset(contexts []string) *github.Ruleset {
 	return &github.Ruleset{
 		Name:        "gh-standard-branch-ruleset",
 		Target:      util.Ptr("branch"),
@@ -65,7 +68,7 @@ func getStandardBranchRuleset() *github.Ruleset {
 		Rules: []*github.RepositoryRule{
 			{Type: "non_fast_forward"},
 			{Type: "deletion"},
-			statusCheckRule,
+			buildStatusCheckRule(contexts),
 			pullRequestRule,
 		},
 	}
@@ -94,5 +97,6 @@ func (p *StandardBranchRulesetPatcher) Patch(ctx context.Context, repo *github.R
 	if p.conf.PatchRulesetDisabled {
 		return nil
 	}
-	return p.rulesets.SetRepoRuleset(ctx, repo.GetOwner().GetLogin(), repo.GetName(), getStandardBranchRuleset())
+	return p.rulesets.SetRepoRuleset(ctx, repo.GetOwner().GetLogin(), repo.GetName(),
+		getStandardBranchRuleset(p.conf.PatchStandardRuleset.StatusCheckContexts))
 }
