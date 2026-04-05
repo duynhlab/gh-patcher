@@ -13,6 +13,81 @@ The tool iterates over every repository in a GitHub org (with pagination), filte
 
 Dry-run mode is **ON by default** so you can safely preview changes before applying.
 
+### Overview
+
+Architecture at runtime:
+
+```mermaid
+flowchart TD
+    mainNode[main.go] --> cobraNode[cmd/root Cobra]
+    cobraNode --> fxNode[app FX DI]
+    fxNode --> cfgNode[config]
+    fxNode --> ghClient[repo.GithubClient]
+    fxNode --> wrkNode[worker]
+    fxNode --> pRemove[RemoveAdminCollabsPatcher]
+    fxNode --> pStd[StandardBranchRulesetPatcher]
+    fxNode --> pApi[ApiBranchRulesetPatcher]
+    fxNode --> pAdd[AddApiCollabsPatcher]
+    wrkNode --> ghClient
+    wrkNode --> pRemove
+    wrkNode --> pStd
+    wrkNode --> pApi
+    wrkNode --> pAdd
+    pRemove --> ghClient
+    pStd --> ghClient
+    pApi --> ghClient
+    pAdd --> ghClient
+```
+
+Execution flow for one run:
+
+```mermaid
+flowchart TD
+    subgraph perRun [Per run]
+        listRepos[List org repos] --> filterRepos[Filter by pattern age archived]
+        filterRepos --> eachRepo[For each matching repo]
+    end
+    subgraph perRepo [Per repo patcher pipeline]
+        eachRepo --> p1[RemoveAdminCollabs]
+        p1 --> p2[StandardBranchRuleset]
+        p2 --> p3[ApiBranchRuleset]
+        p3 --> p4[AddApiCollabs]
+    end
+```
+
+How `GithubClient` maps to GitHub (via [go-github](https://github.com/google/go-github)); helpers such as `GetBranch` and `CreateRef` live in `internal/repo/github.go` (for example `patchFileViaPR`) and are not on the public interface:
+
+```mermaid
+flowchart LR
+    subgraph ghp [gh-patcher]
+        iface[GithubClient]
+    end
+    subgraph rest [GitHub REST surface]
+        reposAPI[Repos: ListByOrg GetBranch GetContents UpdateFile]
+        rulesAPI[Rulesets: GetAllRulesets CreateRuleset UpdateRuleset]
+        collabAPI[Collaborators: ListCollaborators RemoveCollaborator]
+        teamsAPI[Teams: AddTeamRepoBySlug]
+        gitAPI[Git: CreateRef]
+        prAPI[PullRequests: Create Merge]
+    end
+    iface --> reposAPI
+    iface --> rulesAPI
+    iface --> collabAPI
+    iface --> teamsAPI
+    iface --> gitAPI
+    iface --> prAPI
+```
+
+**GithubClient API surface** (the CLI does not expose an HTTP server; this is the abstraction over GitHub):
+
+| `GithubClient` method | Role | Primary GitHub API (go-github) |
+|----------------------|------|--------------------------------|
+| `ListOrgRepos` | Paginate org repos | `Repositories.ListByOrg` |
+| `RemoveAdminCollabs` | Drop direct admin users | `ListCollaborators` + `RemoveCollaborator` |
+| `SetRepoRuleset` | Create or update a named ruleset | `GetAllRulesets`, then `CreateRuleset` or `UpdateRuleset` |
+| `AddCollabTeam` | Grant a team access to a repo | `Teams.AddTeamRepoBySlug` |
+| `PatchCodeowners` | Update `CODEOWNERS` via a PR | `GetContents`, `GetBranch`, `CreateRef`, `UpdateFile`, `PullRequests.Create`, `PullRequests.Merge` |
+
 ## Prerequisites
 
 - Go 1.24+
@@ -90,6 +165,7 @@ All configuration is via environment variables. Create a `.env` file or export t
 |----------|-------------|---------|
 | `PATCH_RULESET_DISABLED` | Disable all ruleset patchers | `false` |
 | `PATCH_STANDARD_RULESET_DISABLED` | Disable standard branch ruleset | `false` |
+| `STATUS_CHECK_CONTEXTS` | Comma-separated required status check names for the standard ruleset | `Check / Test` |
 | `PATCH_API_RULESET_DISABLED` | Disable API branch ruleset | `false` |
 | `PATCH_COLLABS_DISABLED` | Disable all collaborator patchers | `false` |
 | `PATCH_CODEOWNERS_DISABLED` | Disable CODEOWNERS patching | `false` |
@@ -231,6 +307,18 @@ The workflow will:
 3. Create a GitHub Release at the tag with auto-generated release notes
 4. Attach all binaries as downloadable assets
 
+**Release pipeline** (`.github/workflows/release.yml`):
+
+```mermaid
+flowchart TD
+    tagPush[Push tag v*] --> buildBin[Job build-binaries matrix]
+    tagPush --> buildDocker[Job build-docker]
+    buildBin --> publishJob[Job publish-release]
+    buildDocker --> publishJob
+    publishJob --> ghRelease[GitHub Release with binaries]
+    buildDocker --> ghcr[Image ghcr.io tags]
+```
+
 ### Docker image (GHCR)
 
 Every release pushes the image to GHCR with both the version tag and `latest`:
@@ -301,7 +389,7 @@ Go to the **Actions** tab > click the latest "Apply Rulesets" run > click the "A
 ### Important notes
 
 - **GitHub Free plan**: Rulesets are supported for **public repos** on the Free plan. Private repos on Free will return a 404 from the Rulesets API.
-- **Status check name**: The standard ruleset requires a status check named `Check / Test`. If your repos use a different CI job name, PRs may be blocked. Override with `PATCH_STANDARD_RULESET_DISABLED=true` or modify the check name in `internal/worker/patchers/standard_branch_ruleset.go`.
+- **Status check name**: The standard ruleset requires status checks listed in `STATUS_CHECK_CONTEXTS` (default `Check / Test`). GitHub builds check names as `{caller workflow name} / {reusable workflow name} / {job name}`. For example, if your caller workflow is `name: CI Pipeline` calling `go-check.yml` (`name: Go Check`, job `name: Test`), set `STATUS_CHECK_CONTEXTS="CI Pipeline / Go Check / Test"`. If the check name does not match, PRs will be blocked waiting for a status that never arrives.
 
 ## Running Tests
 

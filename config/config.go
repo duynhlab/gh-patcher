@@ -29,8 +29,9 @@ type Config struct {
 	PatchRulesetDisabled    bool `env:"PATCH_RULESET_DISABLED" envDefault:"false"`
 	PatchCodeownersDisabled bool `env:"PATCH_CODEOWNERS_DISABLED" envDefault:"false"`
 	PatchCollabsDisabled    bool `env:"PATCH_COLLABS_DISABLED" envDefault:"false"`
-	PatchStandardRuleset    struct {
-		Disabled bool `env:"PATCH_STANDARD_RULESET_DISABLED" envDefault:"false"`
+	PatchStandardRuleset struct {
+		Disabled            bool     `env:"PATCH_STANDARD_RULESET_DISABLED" envDefault:"false"`
+		StatusCheckContexts []string `env:"STATUS_CHECK_CONTEXTS" envDefault:"Check / Test" envSeparator:","`
 	}
 	PatchApiRuleset struct {
 		Disabled bool `env:"PATCH_API_RULESET_DISABLED" envDefault:"false"`
