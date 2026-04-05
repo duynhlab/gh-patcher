@@ -69,10 +69,10 @@ All configuration is via environment variables. Create a `.env` file or export t
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `REPO_PATTERN` | Regex to include repos (space-separated = OR) | `my-repo-.*` |
+| `REPO_PATTERN` | Regex to include repos (space-separated = OR) | `.*` (all repos) |
 | `REPO_API_PATTERN` | Regex for API-specific repos | `my-api-.*` |
-| `REPO_EXCLUDE_PATTERN` | Regex to exclude repos | `my-excluded-.*` |
-| `REPO_MIN_AGE` | Skip repos newer than this duration | `168h` (1 week) |
+| `REPO_EXCLUDE_PATTERN` | Regex to exclude repos | `^$` (none) |
+| `REPO_MIN_AGE` | Skip repos newer than this duration | `0s` (apply immediately) |
 | `REPO_LIST_PER_PAGE` | Repos per API page | `100` |
 | `REPO_LIST_FROM_PAGE` | Start listing from this page | `1` |
 | `REPO_LIST_TO_PAGE` | Stop listing at this page (`-1` = no limit) | `-1` |
@@ -255,6 +255,54 @@ chmod +x gh-patcher
 ./gh-patcher
 ```
 
+## Automated Daily Run (GitHub Actions)
+
+The repo includes a scheduled workflow that runs gh-patcher daily to enforce rulesets across all repos in the `duynhlab` org.
+
+### 1. Create a Fine-Grained PAT
+
+1. Go to [github.com/settings/tokens?type=beta](https://github.com/settings/tokens?type=beta)
+2. Click **Generate new token**
+3. Set **Resource owner** to `duynhlab`
+4. Set **Repository access** to **All repositories**
+5. Grant **Repository permissions**: Administration (Read and write), Contents (Read and write), Metadata (Read-only), Pull requests (Read and write)
+6. Grant **Organization permissions**: Members (Read-only)
+7. Generate and copy the token
+
+### 2. Add the token as a repository secret
+
+1. Go to `https://github.com/duynhlab/gh-patcher/settings/secrets/actions`
+2. Click **New repository secret**
+3. Name: `GH_PATCHER_TOKEN`
+4. Value: paste the PAT from step 1
+
+> Do NOT use the default `GITHUB_TOKEN` -- it only has permission within the current repo and cannot create rulesets on other repos in the org.
+
+### 3. How it runs
+
+- **Automatic**: every day at 2:00 AM UTC via cron schedule
+- **Manual**: go to Actions > "Apply Rulesets" > "Run workflow", choose dry-run true/false
+
+On **scheduled runs**, `DRY_RUN` defaults to `false` (applies changes). On **manual runs**, you can choose `true` to preview.
+
+### 4. First-time setup (recommended)
+
+```bash
+# Trigger a manual dry-run first to verify which repos will be patched
+# Go to: Actions > Apply Rulesets > Run workflow > dry_run = true
+# Check the logs to confirm the right repos are matched
+# Then run again with dry_run = false to apply
+```
+
+### 5. Check logs
+
+Go to the **Actions** tab > click the latest "Apply Rulesets" run > click the "Apply Rulesets to duynhlab" job to see detailed logs of which repos were patched and what rulesets were created/updated.
+
+### Important notes
+
+- **GitHub Free plan**: Rulesets are supported for **public repos** on the Free plan. Private repos on Free will return a 404 from the Rulesets API.
+- **Status check name**: The standard ruleset requires a status check named `Check / Test`. If your repos use a different CI job name, PRs may be blocked. Override with `PATCH_STANDARD_RULESET_DISABLED=true` or modify the check name in `internal/worker/patchers/standard_branch_ruleset.go`.
+
 ## Running Tests
 
 ```bash
@@ -282,5 +330,9 @@ go test ./... -v
 │           └── add_api_collabs.go
 ├── pkg/logger/                      # Zap-based structured logger
 ├── podmanfile                       # Multi-stage podman build
-└── .github/workflows/               # CI pipelines
+└── .github/workflows/
+    ├── build.yml                    # Build check on push to main/dev
+    ├── check.yml                    # PR checks (build + test)
+    ├── release.yml                  # Release binaries + Docker on tag push
+    └── apply-rulesets.yml           # Daily scheduled ruleset enforcement
 ```

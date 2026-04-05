@@ -1,0 +1,39 @@
+name: Apply Rulesets
+
+on:
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Run in dry-run mode (true = preview only, false = apply changes)"
+        required: false
+        default: "true"
+        type: choice
+        options:
+          - "true"
+          - "false"
+
+jobs:
+  apply:
+    name: Apply Rulesets to duynhlab
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Build
+        run: go build -o gh-patcher .
+
+      - name: Run gh-patcher
+        env:
+          GITHUB_TOKEN: ${{ secrets.GH_PATCHER_TOKEN }}
+          GITHUB_ORG: duynhlab
+          REPO_PATTERN: ".*-service frontend pkg"
+          REPO_EXCLUDE_PATTERN: "^$"
+          DRY_RUN: ${{ github.event.inputs.dry_run || 'false' }}
+          CONTINUE_ON_ERROR: "true"
+        run: ./gh-patcher
