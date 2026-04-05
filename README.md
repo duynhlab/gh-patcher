@@ -389,7 +389,7 @@ Go to the **Actions** tab > click the latest "Apply Rulesets" run > click the "A
 ### Important notes
 
 - **GitHub Free plan**: Rulesets are supported for **public repos** on the Free plan. Private repos on Free will return a 404 from the Rulesets API.
-- **Status check name**: The standard ruleset requires status checks listed in `STATUS_CHECK_CONTEXTS` (default `Check / Test`). GitHub builds check names as `{caller workflow name} / {reusable workflow name} / {job name}`. For example, if your caller workflow is `name: CI Pipeline` calling `go-check.yml` (`name: Go Check`, job `name: Test`), set `STATUS_CHECK_CONTEXTS="CI Pipeline / Go Check / Test"`. If the check name does not match, PRs will be blocked waiting for a status that never arrives.
+- **Status check name**: The standard ruleset requires status checks listed in `STATUS_CHECK_CONTEXTS` (default `Check / Test`). For reusable workflows, GitHub builds check names as `{caller workflow name} / {caller job ID} / {reusable job name} ({event})`. For example, if your caller workflow is `name: CI Pipeline` with job ID `go-check` calling `go-check.yml` (job `name: Test`) on a PR, the actual check name is `CI Pipeline / go-check / Test (pull_request)`. Check the exact name in your PR's "Checks" tab and set `STATUS_CHECK_CONTEXTS` accordingly. If the name does not match, PRs will be blocked waiting for a status that never arrives.
 
 ## Running Tests
 
