@@ -70,7 +70,7 @@ See README **Configuration** tables. Critical vars:
 - `GITHUB_ORG`
 - `DRY_RUN` (defaults to `true` — safe preview)
 - `REPO_PATTERN`, `REPO_API_PATTERN`, `REPO_EXCLUDE_PATTERN`, `REPO_MIN_AGE`
-- `STATUS_CHECK_CONTEXTS` (comma-separated check names for standard ruleset; default `Check / Test`). GitHub builds check names as `{caller workflow name} / {reusable workflow name} / {job name}`.
+- `STATUS_CHECK_CONTEXTS` (comma-separated check names for standard ruleset; default `Check / go-check / Test (pull_request)`). GitHub **always** appends the event suffix to reusable workflow check names: `{caller workflow name} / {caller job ID} / {reusable job name} ({event})`.
 - Patcher toggles: `PATCH_*_DISABLED`, `REMOVE_ADMIN_COLLABS_DISABLED`, `ADD_API_COLLABS_*`
 
 ## Safety and operations
