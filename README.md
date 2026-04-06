@@ -165,7 +165,7 @@ All configuration is via environment variables. Create a `.env` file or export t
 |----------|-------------|---------|
 | `PATCH_RULESET_DISABLED` | Disable all ruleset patchers | `false` |
 | `PATCH_STANDARD_RULESET_DISABLED` | Disable standard branch ruleset | `false` |
-| `STATUS_CHECK_CONTEXTS` | Comma-separated required status check names for the standard ruleset | `Check / go-check / Test (pull_request)` |
+| `STATUS_CHECK_CONTEXTS` | Comma-separated required status check names for the standard ruleset | `go-check / Test` |
 | `PATCH_API_RULESET_DISABLED` | Disable API branch ruleset | `false` |
 | `PATCH_COLLABS_DISABLED` | Disable all collaborator patchers | `false` |
 | `PATCH_CODEOWNERS_DISABLED` | Disable CODEOWNERS patching | `false` |
@@ -389,7 +389,7 @@ Go to the **Actions** tab > click the latest "Apply Rulesets" run > click the "A
 ### Important notes
 
 - **GitHub Free plan**: Rulesets are supported for **public repos** on the Free plan. Private repos on Free will return a 404 from the Rulesets API.
-- **Status check name**: The standard ruleset requires status checks listed in `STATUS_CHECK_CONTEXTS`. For reusable workflows, GitHub **always** appends the event name as a suffix, so the check name format is `{caller workflow name} / {caller job ID} / {reusable job name} ({event})`. Even if the caller workflow only triggers on `pull_request`, GitHub still appends `(pull_request)`. For example, a caller `name: Check` with job ID `go-check` calling `go-check.yml` (job `name: Test`) produces `Check / go-check / Test (pull_request)`. Check the exact name in your PR's "Checks" tab and set `STATUS_CHECK_CONTEXTS` to match. If the name does not match, PRs will be blocked waiting for a status that never arrives.
+- **Status check name**: The standard ruleset requires status checks listed in `STATUS_CHECK_CONTEXTS`. For reusable workflows, the check run name that GitHub uses for matching is `{caller job ID} / {reusable job name}` (e.g. `go-check / Test`). The GitHub UI *displays* it with the workflow name prefix and event suffix (`Check / go-check / Test (pull_request)`), but the **actual name for ruleset matching** is just the shorter form. Use `gh pr checks <number> --repo <owner/repo>` or `gh api repos/<owner>/<repo>/commits/<sha>/check-runs` to find the exact name. If the name does not match, PRs will be blocked waiting for a status that never arrives.
 
 ## Running Tests
 
