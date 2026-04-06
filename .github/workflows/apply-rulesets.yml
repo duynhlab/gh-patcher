@@ -34,7 +34,7 @@ jobs:
           GITHUB_ORG: duynhlab
           REPO_PATTERN: ".*-service frontend pkg"
           REPO_EXCLUDE_PATTERN: "^$"
-          STATUS_CHECK_CONTEXTS: "Check / go-check / Test"
+          STATUS_CHECK_CONTEXTS: "Check / go-check / Test (pull_request)"
           DRY_RUN: ${{ github.event.inputs.dry_run || 'false' }}
           CONTINUE_ON_ERROR: "true"
         run: ./gh-patcher
