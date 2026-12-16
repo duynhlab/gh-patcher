@@ -35,12 +35,16 @@ jobs:
         with:
           version: v4.0.5
 
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-
       - name: Install kubeconform
-        run: go install github.com/yannh/kubeconform/cmd/kubeconform@v0.8.0
+        env:
+          VERSION: v0.8.0
+          SHA256: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
+        run: |
+          curl -fsSL --proto =https -o kc.tgz \
+            "https://github.com/yannh/kubeconform/releases/download/${VERSION}/kubeconform-linux-amd64.tar.gz"
+          echo "${SHA256}  kc.tgz" | sha256sum -c -
+          tar -xzf kc.tgz -C "$RUNNER_TEMP" kubeconform
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
 
       - name: Lint and validate the chart
         run: |
