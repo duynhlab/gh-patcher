@@ -1,4 +1,4 @@
-curl -L \
+curl -L --proto =https \
   -X POST \
   -H "Accept: application/vnd.github+json" \
   -H "Authorization: Bearer $GITHUB_TOKEN"\
