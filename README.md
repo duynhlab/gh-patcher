@@ -1,426 +1,132 @@
 # gh-patcher
 
-A CLI tool that batch-applies GitHub repository rulesets and manages collaborators across an entire GitHub organization. Built to compensate for features only available on GitHub Enterprise -- such as org-level ruleset management -- by programmatically enforcing branch protection rules, status checks, and collaborator policies across hundreds of repos.
+A CLI that applies the same repository rulesets and collaborator policy to
+every matching repository in a GitHub organization. Organization-level
+rulesets need GitHub Enterprise; gh-patcher sets the rulesets on each
+repository instead, through the REST API.
 
-## How It Works
+## How it works
 
-The tool iterates over every repository in a GitHub org (with pagination), filters them by regex patterns and age, then runs a pipeline of **patchers** on each matching repo:
+It lists the organization's repositories page by page, skips archived ones
+and ones that do not match the filters, then runs each patcher on every
+remaining repository:
 
-1. **RemoveAdminCollabs** -- removes direct collaborators with admin permission
-2. **StandardBranchRuleset** -- applies branch protection on `main`, `dev`, and the default branch (1 approval, code owner review, status checks)
-3. **ApiBranchRuleset** -- stricter rules for API repos (3 approvals, no code owner review)
-4. **AddApiCollabs** -- adds teams as collaborators and patches `CODEOWNERS` via automated PR
+| Patcher | What it enforces |
+|---------|------------------|
+| `StandardBranchRuleset` | Ruleset `gh-standard-branch-ruleset` on the default branch, `main` and `dev`: no force-push or deletion, a PR with 1 approval, code-owner review, approval after the last push, resolved threads, and the status checks in `STATUS_CHECK_CONTEXTS` |
+| `ApiBranchRuleset` | Ruleset `gh-api-branch-ruleset` on `main` for repositories matching `REPO_API_PATTERN`: 3 approvals |
+| `RemoveAdminCollabs` | Removes direct collaborators with admin permission |
+| `AddApiCollabs` | Adds the `ADD_API_COLLABS_TEAMS` teams to API repositories and updates `CODEOWNERS` through a PR |
 
-Dry-run mode is **ON by default** so you can safely preview changes before applying.
-
-### Overview
-
-Architecture at runtime:
-
-```mermaid
-flowchart TD
-    mainNode[main.go] --> cobraNode[cmd/root Cobra]
-    cobraNode --> fxNode[app FX DI]
-    fxNode --> cfgNode[config]
-    fxNode --> ghClient[repo.GithubClient]
-    fxNode --> wrkNode[worker]
-    fxNode --> pRemove[RemoveAdminCollabsPatcher]
-    fxNode --> pStd[StandardBranchRulesetPatcher]
-    fxNode --> pApi[ApiBranchRulesetPatcher]
-    fxNode --> pAdd[AddApiCollabsPatcher]
-    wrkNode --> ghClient
-    wrkNode --> pRemove
-    wrkNode --> pStd
-    wrkNode --> pApi
-    wrkNode --> pAdd
-    pRemove --> ghClient
-    pStd --> ghClient
-    pApi --> ghClient
-    pAdd --> ghClient
-```
-
-Execution flow for one run:
+A ruleset with the same name is updated; otherwise it is created. Dry-run is
+**on by default**: the run logs what it would change and changes nothing.
 
 ```mermaid
 flowchart TD
-    subgraph perRun [Per run]
-        listRepos[List org repos] --> filterRepos[Filter by pattern age archived]
-        filterRepos --> eachRepo[For each matching repo]
-    end
-    subgraph perRepo [Per repo patcher pipeline]
-        eachRepo --> p1[RemoveAdminCollabs]
-        p1 --> p2[StandardBranchRuleset]
-        p2 --> p3[ApiBranchRuleset]
-        p3 --> p4[AddApiCollabs]
-    end
+    list[List org repositories] --> filter[Skip archived, unmatched,<br/>or younger than REPO_MIN_AGE]
+    filter --> each[For each repository]
+    each --> api[ApiBranchRuleset]
+    api --> std[StandardBranchRuleset]
+    std --> rm[RemoveAdminCollabs]
+    rm --> add[AddApiCollabs]
 ```
 
-How `GithubClient` maps to GitHub (via [go-github](https://github.com/google/go-github)); helpers such as `GetBranch` and `CreateRef` live in `internal/repo/github.go` (for example `patchFileViaPR`) and are not on the public interface:
+The GitHub calls behind each step are listed in
+[docs/api-reference.md](docs/api-reference.md).
 
-```mermaid
-flowchart LR
-    subgraph ghp [gh-patcher]
-        iface[GithubClient]
-    end
-    subgraph rest [GitHub REST surface]
-        reposAPI[Repos: ListByOrg GetBranch GetContents UpdateFile]
-        rulesAPI[Rulesets: GetAllRulesets CreateRuleset UpdateRuleset]
-        collabAPI[Collaborators: ListCollaborators RemoveCollaborator]
-        teamsAPI[Teams: AddTeamRepoBySlug]
-        gitAPI[Git: CreateRef]
-        prAPI[PullRequests: Create Merge]
-    end
-    iface --> reposAPI
-    iface --> rulesAPI
-    iface --> collabAPI
-    iface --> teamsAPI
-    iface --> gitAPI
-    iface --> prAPI
-```
+> Rulesets need a public repository on the GitHub Free plan; on a private
+> repository the Rulesets API returns 404.
 
-**GithubClient API surface** (the CLI does not expose an HTTP server; this is the abstraction over GitHub):
+## Required status checks
 
-| `GithubClient` method | Role | Primary GitHub API (go-github) |
-|----------------------|------|--------------------------------|
-| `ListOrgRepos` | Paginate org repos | `Repositories.ListByOrg` |
-| `RemoveAdminCollabs` | Drop direct admin users | `ListCollaborators` + `RemoveCollaborator` |
-| `SetRepoRuleset` | Create or update a named ruleset | `GetAllRulesets`, then `CreateRuleset` or `UpdateRuleset` |
-| `AddCollabTeam` | Grant a team access to a repo | `Teams.AddTeamRepoBySlug` |
-| `PatchCodeowners` | Update `CODEOWNERS` via a PR | `GetContents`, `GetBranch`, `CreateRef`, `UpdateFile`, `PullRequests.Create`, `PullRequests.Merge` |
+A check from a reusable workflow is matched by
+`<caller job id> / <job name>`, for example `check / Test`. The UI adds the
+workflow name and event (`Check / check / Test (pull_request)`), but the
+ruleset needs the short form. Read the exact name with
+`gh pr checks <number> --repo <owner/repo>`. A name that matches no check
+blocks every PR on a status that never arrives.
 
-## Prerequisites
+## Token
 
-- Go 1.24+
-- podman (optional, for container builds)
-- A GitHub Personal Access Token with the right permissions
+Create a fine-grained personal access token with **Resource owner** set to
+the organization and **Repository access** set to all repositories:
 
-## GitHub Token Setup
+- Repository permissions: Administration (read and write), Contents (read and
+  write), Pull requests (read and write), Metadata (read)
+- Organization permissions: Members (read)
 
-You need a **Fine-Grained Personal Access Token** (recommended) or a Classic PAT.
-
-### Fine-Grained PAT (recommended)
-
-1. Go to [github.com/settings/tokens?type=beta](https://github.com/settings/tokens?type=beta)
-2. Click **Generate new token**
-3. Set **Resource owner** to your target organization
-4. Set **Repository access** to **All repositories** (or select specific ones)
-5. Grant these **Repository permissions**:
-   - **Administration**: Read and write
-   - **Contents**: Read and write
-   - **Metadata**: Read-only
-   - **Pull requests**: Read and write
-6. Grant these **Organization permissions**:
-   - **Members**: Read-only
-7. Click **Generate token** and copy the value
-
-### Classic PAT
-
-1. Go to [github.com/settings/tokens](https://github.com/settings/tokens)
-2. Click **Generate new token (classic)**
-3. Select scopes: `repo`, `admin:org` (read), `delete_repo` is NOT needed
-4. Generate and copy the token
-
-Store the token securely. You will pass it via the `GITHUB_TOKEN` environment variable.
+The run reads it from `GITHUB_TOKEN`. The default Actions `GITHUB_TOKEN`
+cannot change other repositories, so the scheduled workflow uses a separate
+secret (below).
 
 ## Configuration
 
-All configuration is via environment variables. Create a `.env` file or export them directly.
-
-### Required
+Everything is set through environment variables.
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `GITHUB_TOKEN` | GitHub Personal Access Token | *(required, no default)* |
+| `GITHUB_TOKEN` | Personal access token (required) | — |
+| `GITHUB_ORG` | Organization to patch | `duynhlab` |
+| `DRY_RUN` | Log changes without applying them | `true` |
+| `CONTINUE_ON_ERROR` | Go on to the next repository when a patcher fails | `true` |
+| `REPO_PATTERN` | Regexes of repositories to include (space-separated, OR) | `.*` |
+| `REPO_EXCLUDE_PATTERN` | Regex of repositories to skip | `^$` |
+| `REPO_API_PATTERN` | Regex of API repositories | `my-api-.*` |
+| `REPO_MIN_AGE` | Skip repositories created more recently than this | `0s` |
+| `REPO_LIST_PER_PAGE` / `REPO_LIST_FROM_PAGE` / `REPO_LIST_TO_PAGE` | Listing pages (`-1` = no limit) | `100` / `1` / `-1` |
+| `STATUS_CHECK_CONTEXTS` | Comma-separated required checks for the standard ruleset | `check / Test` |
+| `ADD_API_COLLABS_TEAMS` | Comma-separated team slugs for API repositories | `team-a,team-b` |
+| `PATCH_RULESET_DISABLED` | Turn off both ruleset patchers | `false` |
+| `PATCH_STANDARD_RULESET_DISABLED` / `PATCH_API_RULESET_DISABLED` | Turn off one ruleset patcher | `false` |
+| `PATCH_COLLABS_DISABLED` | Turn off both collaborator patchers | `false` |
+| `REMOVE_ADMIN_COLLABS_DISABLED` / `ADD_API_COLLABS_DISABLED` | Turn off one collaborator patcher | `false` |
+| `PATCH_CODEOWNERS_DISABLED` | Skip the `CODEOWNERS` PR | `false` |
+| `APP_START_TIMEOUT` / `APP_STOP_TIMEOUT` | Uber FX start and stop timeouts | `1m` |
 
-### GitHub & App Settings
+## Scheduled run
 
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `GITHUB_ORG` | Target GitHub organization | `duynhlab` |
-| `APP_START_TIMEOUT` | Uber FX start timeout | `1m` |
-| `APP_STOP_TIMEOUT` | Uber FX stop timeout | `1m` |
+`.github/workflows/apply-rulesets.yml` runs every day at 02:00 UTC on
+the organization with `DRY_RUN=false`. It reads the token from the repository
+secret `GH_PATCHER_TOKEN`.
 
-### Repo Filtering
+To check a change before it applies, run **Actions → Apply Rulesets → Run
+workflow** with `dry_run = true` and read the `[DRY-RUN] Create/Update
+ruleset …` lines in the job log, then run it again with `dry_run = false`.
 
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `REPO_PATTERN` | Regex to include repos (space-separated = OR) | `.*` (all repos) |
-| `REPO_API_PATTERN` | Regex for API-specific repos | `my-api-.*` |
-| `REPO_EXCLUDE_PATTERN` | Regex to exclude repos | `^$` (none) |
-| `REPO_MIN_AGE` | Skip repos newer than this duration | `0s` (apply immediately) |
-| `REPO_LIST_PER_PAGE` | Repos per API page | `100` |
-| `REPO_LIST_FROM_PAGE` | Start listing from this page | `1` |
-| `REPO_LIST_TO_PAGE` | Stop listing at this page (`-1` = no limit) | `-1` |
-
-### Behavior
-
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `DRY_RUN` | Preview changes without applying them | `true` |
-| `CONTINUE_ON_ERROR` | Keep going if a patcher fails on a repo | `true` |
-
-### Patcher Toggles
-
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `PATCH_RULESET_DISABLED` | Disable all ruleset patchers | `false` |
-| `PATCH_STANDARD_RULESET_DISABLED` | Disable standard branch ruleset | `false` |
-| `STATUS_CHECK_CONTEXTS` | Comma-separated required status check names for the standard ruleset | `check / Test` |
-| `PATCH_API_RULESET_DISABLED` | Disable API branch ruleset | `false` |
-| `PATCH_COLLABS_DISABLED` | Disable all collaborator patchers | `false` |
-| `PATCH_CODEOWNERS_DISABLED` | Disable CODEOWNERS patching | `false` |
-| `REMOVE_ADMIN_COLLABS_DISABLED` | Disable admin collaborator removal | `false` |
-| `ADD_API_COLLABS_DISABLED` | Disable adding API collaborator teams | `false` |
-| `ADD_API_COLLABS_TEAMS` | Comma-separated team slugs to add | `team-a,team-b` |
-
-## Build and Run Locally
+## Run locally
 
 ```bash
-# Build
 go build -o gh-patcher .
-
-# Create .env file
-cat > .env << 'EOF'
-export GITHUB_TOKEN="ghp_your_token_here"
-export GITHUB_ORG="your-org"
-export REPO_PATTERN="your-repo-.*"
-export DRY_RUN="true"
-EOF
-
-# Load env and run (dry-run by default)
-source .env
-./gh-patcher
-
-# When satisfied with the dry-run output, apply for real:
-DRY_RUN=false ./gh-patcher
+export GITHUB_TOKEN=...            # read it from a file, not the shell history
+REPO_PATTERN='^user-service$' ./gh-patcher          # dry-run
+REPO_PATTERN='^user-service$' DRY_RUN=false ./gh-patcher
 ```
 
-## podman
+Or from the container image:
 
 ```bash
-# Build image
-podman build -t gh-patcher .
-
-# Run with env vars
-podman run --rm \
-  -e GITHUB_TOKEN="ghp_your_token_here" \
-  -e GITHUB_ORG="your-org" \
-  -e REPO_PATTERN="your-repo-.*" \
-  -e DRY_RUN="true" \
-  gh-patcher
-
-# Or pass a .env file
-podman run --rm --env-file .env gh-patcher
+docker run --rm -e GITHUB_TOKEN -e REPO_PATTERN='^user-service$' \
+  ghcr.io/duynhlab/gh-patcher:<version>
 ```
 
-## Deploy to Kubernetes
-
-Since this tool runs as a one-shot job (not a long-running service), a **CronJob** is the natural fit. Below is an example manifest:
-
-```yaml
-apiVersion: v1
-kind: Secret
-metadata:
-  name: gh-patcher-secret
-  namespace: default
-type: Opaque
-stringData:
-  GITHUB_TOKEN: "ghp_your_token_here"
----
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: gh-patcher-config
-  namespace: default
-data:
-  GITHUB_ORG: "your-org"
-  REPO_PATTERN: "your-repo-.*"
-  REPO_API_PATTERN: "your-api-.*"
-  DRY_RUN: "false"
-  CONTINUE_ON_ERROR: "true"
----
-apiVersion: batch/v1
-kind: CronJob
-metadata:
-  name: gh-patcher
-  namespace: default
-spec:
-  schedule: "0 2 * * 1"  # Every Monday at 2:00 AM
-  jobTemplate:
-    spec:
-      template:
-        spec:
-          containers:
-          - name: gh-patcher
-            image: gh-patcher:latest
-            envFrom:
-            - configMapRef:
-                name: gh-patcher-config
-            - secretRef:
-                name: gh-patcher-secret
-          restartPolicy: OnFailure
-```
-
-To deploy:
-
-```bash
-# Build and push the image
-podman build -t your-registry/gh-patcher:latest .
-podman push your-registry/gh-patcher:latest
-
-# Apply the manifests
-kubectl apply -f k8s/
-
-# Run a one-off job immediately (without waiting for the cron schedule)
-kubectl create job --from=cronjob/gh-patcher gh-patcher-manual
-
-# Check logs
-kubectl logs -f job/gh-patcher-manual
-```
+Run the tests with `go test ./...`.
 
 ## Release
 
-Pushing a version tag triggers GitHub Actions to cross-compile binaries for 4 platforms and create a GitHub Release with the binaries attached.
+Pushing a `v*` tag runs `.github/workflows/release.yml`. It builds binaries
+for linux and darwin on amd64 and arm64, pushes
+`ghcr.io/duynhlab/gh-patcher:<tag>` (and `latest`), and creates a GitHub
+Release with the binaries attached.
 
-### Supported platforms
+## Layout
 
-| OS | Architecture | Binary name |
-|----|-------------|-------------|
-| Linux | amd64 | `gh-patcher-linux-amd64` |
-| Linux | arm64 | `gh-patcher-linux-arm64` |
-| macOS | amd64 (Intel) | `gh-patcher-darwin-amd64` |
-| macOS | arm64 (Apple Silicon) | `gh-patcher-darwin-arm64` |
-
-### Create a release
-
-```bash
-# Tag the current commit
-git tag v1.0.0
-
-# Push the tag to trigger the release workflow
-git push origin v1.0.0
-```
-
-The workflow will:
-1. Build binaries for all 4 platforms in parallel
-2. Build and push a Docker image to **GitHub Container Registry** with two tags (kept in sync on every tag push): `ghcr.io/duynhlab/gh-patcher:<tag>` and `ghcr.io/duynhlab/gh-patcher:latest`
-3. Create a GitHub Release at the tag with auto-generated release notes
-4. Attach all binaries as downloadable assets
-
-**Release pipeline** (`.github/workflows/release.yml`):
-
-```mermaid
-flowchart TD
-    tagPush[Push tag v*] --> buildBin[Job build-binaries matrix]
-    tagPush --> buildDocker[Job build-docker]
-    buildBin --> publishJob[Job publish-release]
-    buildDocker --> publishJob
-    publishJob --> ghRelease[GitHub Release with binaries]
-    buildDocker --> ghcr[Image ghcr.io tags]
-```
-
-### Docker image (GHCR)
-
-Every release pushes the image to GHCR with both the version tag and `latest`:
-
-```bash
-# Pull by version (recommended for production)
-docker pull ghcr.io/duynhlab/gh-patcher:v1.0.0
-
-# Or pull latest
-docker pull ghcr.io/duynhlab/gh-patcher:latest
-```
-
-### Download a release binary
-
-Once the release is published, users can download the binary directly:
-
-```bash
-# Example: download the Linux amd64 binary for v1.0.0
-curl -L -o gh-patcher \
-  https://github.com/duynhlab/gh-patcher/releases/download/v1.0.0/gh-patcher-linux-amd64
-chmod +x gh-patcher
-./gh-patcher
-```
-
-## Automated Daily Run (GitHub Actions)
-
-The repo includes a scheduled workflow that runs gh-patcher daily to enforce rulesets across all repos in the `duynhlab` org.
-
-### 1. Create a Fine-Grained PAT
-
-1. Go to [github.com/settings/tokens?type=beta](https://github.com/settings/tokens?type=beta)
-2. Click **Generate new token**
-3. Set **Resource owner** to `duynhlab`
-4. Set **Repository access** to **All repositories**
-5. Grant **Repository permissions**: Administration (Read and write), Contents (Read and write), Metadata (Read-only), Pull requests (Read and write)
-6. Grant **Organization permissions**: Members (Read-only)
-7. Generate and copy the token
-
-### 2. Add the token as a repository secret
-
-1. Go to `https://github.com/duynhlab/gh-patcher/settings/secrets/actions`
-2. Click **New repository secret**
-3. Name: `GH_PATCHER_TOKEN`
-4. Value: paste the PAT from step 1
-
-> Do NOT use the default `GITHUB_TOKEN` -- it only has permission within the current repo and cannot create rulesets on other repos in the org.
-
-### 3. How it runs
-
-- **Automatic**: every day at 2:00 AM UTC via cron schedule
-- **Manual**: go to Actions > "Apply Rulesets" > "Run workflow", choose dry-run true/false
-
-On **scheduled runs**, `DRY_RUN` defaults to `false` (applies changes). On **manual runs**, you can choose `true` to preview.
-
-### 4. First-time setup (recommended)
-
-```bash
-# Trigger a manual dry-run first to verify which repos will be patched
-# Go to: Actions > Apply Rulesets > Run workflow > dry_run = true
-# Check the logs to confirm the right repos are matched
-# Then run again with dry_run = false to apply
-```
-
-### 5. Check logs
-
-Go to the **Actions** tab > click the latest "Apply Rulesets" run > click the "Apply Rulesets to duynhlab" job to see detailed logs of which repos were patched and what rulesets were created/updated.
-
-### Important notes
-
-- **GitHub Free plan**: Rulesets are supported for **public repos** on the Free plan. Private repos on Free will return a 404 from the Rulesets API.
-- **Status check name**: The standard ruleset requires status checks listed in `STATUS_CHECK_CONTEXTS`. For reusable workflows, the check run name that GitHub uses for matching is `{caller job ID} / {reusable job name}` (e.g. `check / Test`). The GitHub UI *displays* it with the workflow name prefix and event suffix (`Check / check / Test (pull_request)`), but the **actual name for ruleset matching** is just the shorter form. Use `gh pr checks <number> --repo <owner/repo>` or `gh api repos/<owner>/<repo>/commits/<sha>/check-runs` to find the exact name. If the name does not match, PRs will be blocked waiting for a status that never arrives.
-
-## Running Tests
-
-```bash
-go test ./... -v
-```
-
-## Project Structure
-
-```
-.
-├── main.go                          # Entry point
-├── cmd/root.go                      # Cobra CLI setup
-├── config/config.go                 # Environment-based configuration
-├── internal/
-│   ├── app/app.go                   # Uber FX dependency injection
-│   ├── repo/github.go               # GitHub API client (rulesets, collabs, PRs)
-│   ├── util/                        # Generic helpers (Ptr, BuildRegexp)
-│   └── worker/
-│       ├── worker.go                # Main loop: list repos, filter, run patchers
-│       └── patchers/                # Patcher implementations (plugin pattern)
-│           ├── patchers.go          # Patcher interface
-│           ├── standard_branch_ruleset.go
-│           ├── api_branch_ruleset.go
-│           ├── remove_admin_collab.go
-│           └── add_api_collabs.go
-├── pkg/logger/                      # Zap-based structured logger
-├── podmanfile                       # Multi-stage podman build
-└── .github/workflows/
-    ├── build.yml                    # Build check on push to main/dev
-    ├── check.yml                    # PR checks (build + test)
-    ├── release.yml                  # Release binaries + Docker on tag push
-    └── apply-rulesets.yml           # Daily scheduled ruleset enforcement
+```text
+main.go, cmd/            CLI entry point (Cobra)
+config/                  environment configuration
+internal/app/            Uber FX wiring
+internal/repo/           GitHub client (rulesets, collaborators, PRs)
+internal/worker/         repository loop and the patchers
+pkg/logger/              Zap logger
+scripts/                 gh api helpers for inspecting rulesets by hand
+docs/api-reference.md    GitHub endpoints each client method calls
 ```

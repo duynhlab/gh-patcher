@@ -124,6 +124,6 @@ func (w *worker) start(ctx context.Context) error {
 		opt.Page = resp.NextPage
 	}
 
-	log.Warnf("Done (%d)", index)
+	log.Infof("Done: %d repositories listed", index)
 	return nil
 }
