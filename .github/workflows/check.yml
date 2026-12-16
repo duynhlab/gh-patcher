@@ -22,3 +22,31 @@ jobs:
 
       - name: Build check
         run: go build ./...
+
+  chart:
+    name: Lint Chart
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.0.5
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Install kubeconform
+        run: go install github.com/yannh/kubeconform/cmd/kubeconform@v0.8.0
+
+      - name: Lint and validate the chart
+        run: |
+          helm lint --strict charts/gh-patcher
+          helm template gh-patcher charts/gh-patcher | kubeconform -strict -summary -
+          # The token Secret name is required; an empty one must not render.
+          if helm template gh-patcher charts/gh-patcher --set token.existingSecret= >/dev/null 2>&1; then
+            echo "::error::chart rendered without token.existingSecret"; exit 1
+          fi
