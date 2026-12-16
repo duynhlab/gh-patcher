@@ -28,6 +28,8 @@ spec:
           {{- end }}
         spec:
           restartPolicy: Never
+          # gh-patcher only calls GitHub; it never needs the Kubernetes API.
+          automountServiceAccountToken: false
           {{- with .Values.imagePullSecrets }}
           imagePullSecrets:
             {{- toYaml . | nindent 12 }}
@@ -44,6 +46,9 @@ spec:
                     secretKeyRef:
                       name: {{ required "token.existingSecret is required" .Values.token.existingSecret }}
                       key: {{ .Values.token.key }}
+                {{- if hasKey .Values.env "GITHUB_TOKEN" }}
+                {{- fail "set the token through token.existingSecret, not env.GITHUB_TOKEN" }}
+                {{- end }}
                 {{- range $k, $v := .Values.env }}
                 - name: {{ $k }}
                   value: {{ $v | quote }}

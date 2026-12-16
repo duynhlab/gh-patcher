@@ -101,6 +101,7 @@ secret first (no trailing newline), then install with `DRY_RUN=true`, which is
 the chart default:
 
 ```bash
+kubectl create namespace gh-patcher
 printf '%s' "$TOKEN" | kubectl -n gh-patcher create secret generic \
   gh-patcher-token --from-file=GITHUB_TOKEN=/dev/stdin
 helm install gh-patcher charts/gh-patcher -n gh-patcher \

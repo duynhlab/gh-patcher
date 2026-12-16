@@ -54,3 +54,6 @@ jobs:
           if helm template gh-patcher charts/gh-patcher --set token.existingSecret= >/dev/null 2>&1; then
             echo "::error::chart rendered without token.existingSecret"; exit 1
           fi
+          if helm template gh-patcher charts/gh-patcher --set env.GITHUB_TOKEN=x >/dev/null 2>&1; then
+            echo "::error::chart rendered a token from values"; exit 1
+          fi
