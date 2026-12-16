@@ -93,6 +93,26 @@ To check a change before it applies, run **Actions → Apply Rulesets → Run
 workflow** with `dry_run = true` and read the `[DRY-RUN] Create/Update
 ruleset …` lines in the job log, then run it again with `dry_run = false`.
 
+## Deploy to Kubernetes
+
+`charts/gh-patcher` runs it as a CronJob (`concurrencyPolicy: Forbid`,
+non-root, read-only root filesystem, no retry inside a run). Create the token
+secret first (no trailing newline), then install with `DRY_RUN=true`, which is
+the chart default:
+
+```bash
+printf '%s' "$TOKEN" | kubectl -n gh-patcher create secret generic \
+  gh-patcher-token --from-file=GITHUB_TOKEN=/dev/stdin
+helm install gh-patcher charts/gh-patcher -n gh-patcher \
+  --set-string env.REPO_PATTERN='^user-service$'
+kubectl -n gh-patcher create job --from=cronjob/gh-patcher try-1
+kubectl -n gh-patcher logs -f job/try-1        # expect [DRY-RUN] lines
+```
+
+When the log is right, set `env.DRY_RUN=false`. A failed run still ends the
+Job as `Complete` (gh-patcher exits 0, issue #31), so read the log, not the
+Job status.
+
 ## Run locally
 
 ```bash
@@ -126,6 +146,7 @@ config/                  environment configuration
 internal/app/            Uber FX wiring
 internal/repo/           GitHub client (rulesets, collaborators, PRs)
 internal/worker/         repository loop and the patchers
+charts/gh-patcher/       Helm chart (CronJob)
 pkg/logger/              Zap logger
 scripts/                 gh api helpers for inspecting rulesets by hand
 docs/api-reference.md    GitHub endpoints each client method calls

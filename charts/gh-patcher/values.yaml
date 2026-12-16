@@ -1,0 +1,58 @@
+image:
+  repository: ghcr.io/duynhlab/gh-patcher
+  # Defaults to the chart appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+schedule: "0 2 * * *"
+timeZone: "UTC"
+suspend: false
+
+# Secret holding the GitHub token. The chart never creates it. The value must
+# have no trailing newline, or every call fails with "invalid header field":
+#   printf '%s' "$TOKEN" | kubectl create secret generic gh-patcher-token \
+#     --from-file=GITHUB_TOKEN=/dev/stdin
+token:
+  existingSecret: gh-patcher-token
+  key: GITHUB_TOKEN
+
+# Environment for gh-patcher (see the README Configuration table).
+# DRY_RUN stays "true" until the dry-run log has been checked.
+env:
+  GITHUB_ORG: duynhlab
+  DRY_RUN: "true"
+  REPO_PATTERN: ".*"
+
+# A run patches every repository once; a failed run is retried by the next
+# schedule, not by the Job, so a half-applied run is not repeated at once.
+backoffLimit: 0
+activeDeadlineSeconds: 900
+successfulJobsHistoryLimit: 3
+failedJobsHistoryLimit: 3
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+  limits:
+    memory: 128Mi
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+
+podAnnotations: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
