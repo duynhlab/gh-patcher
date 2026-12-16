@@ -95,24 +95,73 @@ ruleset …` lines in the job log, then run it again with `dry_run = false`.
 
 ## Deploy to Kubernetes
 
-`charts/gh-patcher` runs it as a CronJob (`concurrencyPolicy: Forbid`,
-non-root, read-only root filesystem, no retry inside a run). Create the token
-secret first (no trailing newline), then install with `DRY_RUN=true`, which is
-the chart default:
+`charts/gh-patcher` runs gh-patcher as a CronJob. Two runs never overlap,
+a failed run is not retried until the next schedule, and the pod runs
+non-root with a read-only root filesystem and no service account token.
 
-```bash
-kubectl create namespace gh-patcher
-printf '%s' "$TOKEN" | kubectl -n gh-patcher create secret generic \
-  gh-patcher-token --from-file=GITHUB_TOKEN=/dev/stdin
-helm install gh-patcher charts/gh-patcher -n gh-patcher \
-  --set-string env.REPO_PATTERN='^user-service$'
-kubectl -n gh-patcher create job --from=cronjob/gh-patcher try-1
-kubectl -n gh-patcher logs -f job/try-1        # expect [DRY-RUN] lines
-```
+### Install
 
-When the log is right, set `env.DRY_RUN=false`. A failed run still ends the
-Job as `Complete` (gh-patcher exits 0, issue #31), so read the log, not the
-Job status.
+1. Create the namespace and the token secret. Write the token to the secret
+   **without a trailing newline**; with one, every GitHub call fails with
+   `invalid header field value for "Authorization"`.
+
+   ```bash
+   kubectl create namespace gh-patcher
+   printf '%s' "$TOKEN" | kubectl -n gh-patcher create secret generic \
+     gh-patcher-token --from-file=GITHUB_TOKEN=/dev/stdin
+   ```
+
+2. Make the image pullable. The `ghcr.io/duynhlab/gh-patcher` package is
+   private, so either make it public or create a pull secret and pass it as
+   `imagePullSecrets`:
+
+   ```bash
+   kubectl -n gh-patcher create secret docker-registry ghcr-pull \
+     --docker-server=ghcr.io --docker-username=<user> --docker-password=<read:packages token>
+   ```
+
+3. Install. `DRY_RUN` is `true` by default; start with one repository:
+
+   ```bash
+   helm install gh-patcher charts/gh-patcher -n gh-patcher \
+     --set-string env.REPO_PATTERN='^user-service$' \
+     --set 'imagePullSecrets[0].name=ghcr-pull'
+   ```
+
+4. Run it once now instead of waiting for the schedule, and read the result:
+
+   ```bash
+   kubectl -n gh-patcher create job --from=cronjob/gh-patcher try-1
+   kubectl -n gh-patcher logs job/try-1 | grep -vE 'DEBUG'
+   ```
+
+   Expect `[DRY-RUN] Create/Update ruleset …` for each matched repository
+   and a final `Done: N repositories listed`. A failed run still ends the
+   Job as `Complete` (gh-patcher exits 0, issue #31), so check the log for
+   `ERROR`, not the Job status.
+
+5. When the dry-run log is right, apply for real and widen the pattern:
+
+   ```bash
+   helm upgrade gh-patcher charts/gh-patcher -n gh-patcher --reuse-values \
+     --set-string env.DRY_RUN=false --set-string env.REPO_PATTERN='.*-service frontend pkg'
+   ```
+
+Remove it with `helm uninstall gh-patcher -n gh-patcher`; the token secret
+stays until you delete it.
+
+### Chart values
+
+| Value | Default | Purpose |
+|-------|---------|---------|
+| `schedule` / `timeZone` | `0 2 * * *` / `UTC` | When the CronJob runs |
+| `suspend` | `false` | Pause the schedule |
+| `image.repository` / `image.tag` | `ghcr.io/duynhlab/gh-patcher` / `v<appVersion>` | Image to run |
+| `imagePullSecrets` | `[]` | Pull secrets for a private package |
+| `token.existingSecret` / `token.key` | `gh-patcher-token` / `GITHUB_TOKEN` | Secret holding the token (required) |
+| `env` | `GITHUB_ORG`, `DRY_RUN=true`, `REPO_PATTERN` | Any variable from [Configuration](#configuration); `GITHUB_TOKEN` here is refused |
+| `activeDeadlineSeconds` | `900` | Kill a run that hangs |
+| `resources` | 10m CPU, 32Mi request, 128Mi limit | Container resources |
 
 ## Run locally
 
