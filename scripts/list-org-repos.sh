@@ -1,4 +1,4 @@
-curl -L \
+curl -L --proto =https \
   -X GET "https://api.github.com/orgs/$GITHUB_ORG/repos" \
   -H "Accept: application/vnd.github+json" \
   -H "Authorization: Bearer $GITHUB_TOKEN" \
