@@ -31,7 +31,7 @@ type Config struct {
 	PatchCollabsDisabled    bool `env:"PATCH_COLLABS_DISABLED" envDefault:"false"`
 	PatchStandardRuleset struct {
 		Disabled            bool     `env:"PATCH_STANDARD_RULESET_DISABLED" envDefault:"false"`
-		StatusCheckContexts []string `env:"STATUS_CHECK_CONTEXTS" envDefault:"go-check / Test" envSeparator:","`
+		StatusCheckContexts []string `env:"STATUS_CHECK_CONTEXTS" envDefault:"check / Test" envSeparator:","`
 	}
 	PatchApiRuleset struct {
 		Disabled bool `env:"PATCH_API_RULESET_DISABLED" envDefault:"false"`
