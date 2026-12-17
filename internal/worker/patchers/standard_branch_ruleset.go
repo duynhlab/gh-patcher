@@ -11,6 +11,7 @@ import (
 
 const (
 	StandardBranchRuleset = "gh-standard-branch-ruleset"
+	MainBranchRuleset     = "gh-main-branch-ruleset"
 )
 
 var pullRequestRule = &github.RepositoryRule{
@@ -24,7 +25,7 @@ var pullRequestRule = &github.RepositoryRule{
 	}),
 }
 
-func buildStatusCheckRule(contexts []string) *github.RepositoryRule {
+func buildStatusCheckRule(contexts []string, strict bool) *github.RepositoryRule {
 	checks := make([]map[string]any, len(contexts))
 	for i, ctx := range contexts {
 		checks[i] = map[string]any{"context": ctx}
@@ -32,15 +33,17 @@ func buildStatusCheckRule(contexts []string) *github.RepositoryRule {
 	return &github.RepositoryRule{
 		Type: "required_status_checks",
 		Parameters: mustMarshalParams(map[string]any{
-			"required_status_checks":             checks,
-			"strict_required_status_checks_policy": true,
+			"required_status_checks":               checks,
+			"strict_required_status_checks_policy": strict,
 		}),
 	}
 }
 
-func getStandardBranchRuleset(contexts []string) *github.Ruleset {
+// branchRuleset is the shared shape of the standard and main rulesets: no
+// force-push or deletion, a reviewed PR and the required checks.
+func branchRuleset(name string, include, exclude []string, contexts []string, strict bool) *github.Ruleset {
 	return &github.Ruleset{
-		Name:        "gh-standard-branch-ruleset",
+		Name:        name,
 		Target:      util.Ptr("branch"),
 		Enforcement: "active",
 		BypassActors: []*github.BypassActor{
@@ -57,21 +60,50 @@ func getStandardBranchRuleset(contexts []string) *github.Ruleset {
 		},
 		Conditions: &github.RulesetConditions{
 			RefName: &github.RulesetRefConditionParameters{
-				Exclude: []string{},
-				Include: []string{
-					"~DEFAULT_BRANCH",
-					"refs/heads/main",
-					"refs/heads/dev",
-				},
+				Include: include,
+				Exclude: exclude,
 			},
 		},
 		Rules: []*github.RepositoryRule{
 			{Type: "non_fast_forward"},
 			{Type: "deletion"},
-			buildStatusCheckRule(contexts),
+			buildStatusCheckRule(contexts, strict),
 			pullRequestRule,
 		},
 	}
+}
+
+// getStandardBranchRuleset protects the integration branch with strict
+// checks: a PR must be up to date with its base before it merges.
+//
+// In the dev/main model (homelab ADR-091) main is left out of it and gets
+// getMainBranchRuleset instead. Each promotion leaves a merge commit on
+// main that dev lacks, so a strict main would block every next promotion
+// until a main -> dev sync PR merged. Rulesets stack and the strictest
+// rule wins, so main must be excluded here, not only added elsewhere.
+func getStandardBranchRuleset(contexts []string, hasDev bool) *github.Ruleset {
+	if hasDev {
+		return branchRuleset(StandardBranchRuleset,
+			[]string{"~DEFAULT_BRANCH", "refs/heads/dev"},
+			[]string{"refs/heads/main"},
+			contexts, true)
+	}
+	return branchRuleset(StandardBranchRuleset,
+		[]string{"~DEFAULT_BRANCH", "refs/heads/main", "refs/heads/dev"},
+		[]string{},
+		contexts, true)
+}
+
+// getMainBranchRuleset protects main in the dev/main model with the same
+// rules but loose checks. What strict would guard is covered elsewhere:
+// pr-checks fails a promotion while main holds a commit dev lacks, and a
+// release tag only promotes the image of the exact tree tested on dev
+// (homelab ADR-092).
+func getMainBranchRuleset(contexts []string) *github.Ruleset {
+	return branchRuleset(MainBranchRuleset,
+		[]string{"refs/heads/main"},
+		[]string{},
+		contexts, false)
 }
 
 type StandardBranchRulesetPatcher struct {
@@ -97,6 +129,17 @@ func (p *StandardBranchRulesetPatcher) Patch(ctx context.Context, repo *github.R
 	if p.conf.PatchRulesetDisabled {
 		return nil
 	}
-	return p.rulesets.SetRepoRuleset(ctx, repo.GetOwner().GetLogin(), repo.GetName(),
-		getStandardBranchRuleset(p.conf.PatchStandardRuleset.StatusCheckContexts))
+	owner, name := repo.GetOwner().GetLogin(), repo.GetName()
+	hasDev, err := p.rulesets.HasBranch(ctx, owner, name, "dev")
+	if err != nil {
+		return err
+	}
+	contexts := p.conf.PatchStandardRuleset.StatusCheckContexts
+	if err := p.rulesets.SetRepoRuleset(ctx, owner, name, getStandardBranchRuleset(contexts, hasDev)); err != nil {
+		return err
+	}
+	if !hasDev {
+		return nil
+	}
+	return p.rulesets.SetRepoRuleset(ctx, owner, name, getMainBranchRuleset(contexts))
 }
