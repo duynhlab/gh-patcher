@@ -32,6 +32,7 @@ func Invoke(invokers ...interface{}) *fx.App {
 			// patchers
 			patchers.NewApiBranchRulesetPatcher,
 			patchers.NewStandardBranchRulesetPatcher,
+			patchers.NewReleaseTagRulesetPatcher,
 			patchers.NewRemoveAdminCollabsPatcher,
 			patchers.NewAddApiCollabsPatcher,
 		),

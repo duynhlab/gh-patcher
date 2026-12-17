@@ -14,6 +14,7 @@ remaining repository:
 | Patcher | What it enforces |
 |---------|------------------|
 | `StandardBranchRuleset` | Ruleset `gh-standard-branch-ruleset` on the default branch, `main` and `dev`: no force-push or deletion, a PR with 1 approval, code-owner review, approval after the last push, resolved threads, and the status checks in `STATUS_CHECK_CONTEXTS` |
+| `ReleaseTagRuleset` | Ruleset `gh-release-tag-ruleset` on tags `v*`: a release tag can be created but not moved or deleted; organization admins can bypass it to repair a mis-tag |
 | `ApiBranchRuleset` | Ruleset `gh-api-branch-ruleset` on `main` for repositories matching `REPO_API_PATTERN`: 3 approvals |
 | `RemoveAdminCollabs` | Removes direct collaborators with admin permission |
 | `AddApiCollabs` | Adds the `ADD_API_COLLABS_TEAMS` teams to API repositories and updates `CODEOWNERS` through a PR |
@@ -27,7 +28,8 @@ flowchart TD
     filter --> each[For each repository]
     each --> api[ApiBranchRuleset]
     api --> std[StandardBranchRuleset]
-    std --> rm[RemoveAdminCollabs]
+    std --> tag[ReleaseTagRuleset]
+    tag --> rm[RemoveAdminCollabs]
     rm --> add[AddApiCollabs]
 ```
 
@@ -76,7 +78,7 @@ Everything is set through environment variables.
 | `REPO_LIST_PER_PAGE` / `REPO_LIST_FROM_PAGE` / `REPO_LIST_TO_PAGE` | Listing pages (`-1` = no limit) | `100` / `1` / `-1` |
 | `STATUS_CHECK_CONTEXTS` | Comma-separated required checks for the standard ruleset | `check / Test` |
 | `ADD_API_COLLABS_TEAMS` | Comma-separated team slugs for API repositories | `team-a,team-b` |
-| `PATCH_RULESET_DISABLED` | Turn off both ruleset patchers | `false` |
+| `PATCH_RULESET_DISABLED` | Turn off every ruleset patcher | `false` |
 | `PATCH_STANDARD_RULESET_DISABLED` / `PATCH_API_RULESET_DISABLED` | Turn off one ruleset patcher | `false` |
 | `PATCH_COLLABS_DISABLED` | Turn off both collaborator patchers | `false` |
 | `REMOVE_ADMIN_COLLABS_DISABLED` / `ADD_API_COLLABS_DISABLED` | Turn off one collaborator patcher | `false` |
