@@ -20,6 +20,7 @@ type worker struct {
 	gh       repo.GithubClient
 	conf     *config.Config
 	patchers []patchers.Patcher
+	failed   int
 }
 
 func Start(
@@ -32,6 +33,7 @@ func Start(
 	releaseTagRulesetPatcher *patchers.ReleaseTagRulesetPatcher,
 	removeAdminCollabPatcher *patchers.RemoveAdminCollabsPatcher,
 	apiCollabPatcher *patchers.AddApiCollabsPatcher,
+	reviewTeamsPatcher *patchers.ReviewTeamsPatcher,
 ) error {
 	w := &worker{
 		gh:   gh,
@@ -42,6 +44,7 @@ func Start(
 			releaseTagRulesetPatcher,
 			apiBranchRulesetPatcher,
 			apiCollabPatcher,
+			reviewTeamsPatcher,
 		},
 	}
 
@@ -49,10 +52,20 @@ func Start(
 	lc.Append(fx.Hook{
 		OnStart: func(_ context.Context) error {
 			go func() {
+				// A run that failed must fail the job: a 401 once went
+				// unnoticed for seven weeks behind exit code 0 (#31).
+				code := 0
 				if err := w.start(ctx); err != nil {
 					log.Errorf("standard worker start failed: %s", err)
+					code = 1
 				}
-				sd.Shutdown()
+				if w.failed > 0 {
+					log.Errorf("%d patch(es) failed", w.failed)
+					code = 1
+				}
+				if err := sd.Shutdown(fx.ExitCode(code)); err != nil {
+					log.Errorf("shutdown: %s", err)
+				}
 			}()
 			return nil
 		},
@@ -115,6 +128,7 @@ func (w *worker) start(ctx context.Context) error {
 					if !w.conf.ContinueOnError {
 						return fmt.Errorf("patch %s / %w", patcher.Name(), err)
 					}
+					w.failed++
 					log.Errorf("Failed to patch %s: %s / %+v", patcher.Name(), repo.GetFullName(), err)
 				}
 			}
