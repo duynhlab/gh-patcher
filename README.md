@@ -95,7 +95,9 @@ ruleset …` lines in the job log, then run it again with `dry_run = false`.
 
 ## Deploy to Kubernetes
 
-`charts/gh-patcher` runs gh-patcher as a CronJob. Two runs never overlap,
+The chart is published with every release to
+`oci://ghcr.io/duynhlab/charts/gh-patcher`; the source is `charts/gh-patcher`.
+It runs gh-patcher as a CronJob. Two runs never overlap,
 a failed run is not retried until the next schedule, and the pod runs
 non-root with a read-only root filesystem and no service account token.
 
@@ -111,24 +113,15 @@ non-root with a read-only root filesystem and no service account token.
      gh-patcher-token --from-file=GITHUB_TOKEN=/dev/stdin
    ```
 
-2. Make the image pullable. The `ghcr.io/duynhlab/gh-patcher` package is
-   private, so either make it public or create a pull secret and pass it as
-   `imagePullSecrets`:
+2. Install. `DRY_RUN` is `true` by default; start with one repository:
 
    ```bash
-   kubectl -n gh-patcher create secret docker-registry ghcr-pull \
-     --docker-server=ghcr.io --docker-username=<user> --docker-password=<read:packages token>
+   helm install gh-patcher oci://ghcr.io/duynhlab/charts/gh-patcher \
+     --version <chart version> -n gh-patcher \
+     --set-string env.REPO_PATTERN='^user-service$'
    ```
 
-3. Install. `DRY_RUN` is `true` by default; start with one repository:
-
-   ```bash
-   helm install gh-patcher charts/gh-patcher -n gh-patcher \
-     --set-string env.REPO_PATTERN='^user-service$' \
-     --set 'imagePullSecrets[0].name=ghcr-pull'
-   ```
-
-4. Run it once now instead of waiting for the schedule, and read the result:
+3. Run it once now instead of waiting for the schedule, and read the result:
 
    ```bash
    kubectl -n gh-patcher create job --from=cronjob/gh-patcher try-1
@@ -140,10 +133,11 @@ non-root with a read-only root filesystem and no service account token.
    Job as `Complete` (gh-patcher exits 0, issue #31), so check the log for
    `ERROR`, not the Job status.
 
-5. When the dry-run log is right, apply for real and widen the pattern:
+4. When the dry-run log is right, apply for real and widen the pattern:
 
    ```bash
-   helm upgrade gh-patcher charts/gh-patcher -n gh-patcher --reuse-values \
+   helm upgrade gh-patcher oci://ghcr.io/duynhlab/charts/gh-patcher \
+     --version <chart version> -n gh-patcher --reuse-values \
      --set-string env.DRY_RUN=false --set-string env.REPO_PATTERN='.*-service frontend pkg'
    ```
 
@@ -169,7 +163,7 @@ helm unittest charts/gh-patcher
 | `schedule` / `timeZone` | `0 2 * * *` / `UTC` | When the CronJob runs |
 | `suspend` | `false` | Pause the schedule |
 | `image.repository` / `image.tag` | `ghcr.io/duynhlab/gh-patcher` / `v<appVersion>` | Image to run |
-| `imagePullSecrets` | `[]` | Pull secrets for a private package |
+| `imagePullSecrets` | `[]` | Pull secrets, for a private registry mirror |
 | `token.existingSecret` / `token.key` | `gh-patcher-token` / `GITHUB_TOKEN` | Secret holding the token (required) |
 | `env` | `GITHUB_ORG`, `DRY_RUN=true`, `REPO_PATTERN` | Any variable from [Configuration](#configuration); `GITHUB_TOKEN` here is refused |
 | `activeDeadlineSeconds` | `900` | Kill a run that hangs |
@@ -199,6 +193,11 @@ Pushing a `v*` tag runs `.github/workflows/release.yml`. It builds binaries
 for linux and darwin on amd64 and arm64, pushes
 `ghcr.io/duynhlab/gh-patcher:<tag>` (and `latest`), and creates a GitHub
 Release with the binaries attached.
+
+The same tag runs `.github/workflows/release-chart.yml`. It fails if
+`appVersion` in `Chart.yaml` does not match the tag, waits for the release
+image, then pushes the chart to `oci://ghcr.io/duynhlab/charts`. To
+republish the chart of an existing tag, run **Release Chart** with that tag.
 
 ## Layout
 
