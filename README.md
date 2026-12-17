@@ -150,6 +150,18 @@ non-root with a read-only root filesystem and no service account token.
 Remove it with `helm uninstall gh-patcher -n gh-patcher`; the token secret
 stays until you delete it.
 
+### Chart checks
+
+Every PR runs `ct lint` (helm lint `--strict`, yamllint, and a required
+`version` bump in `Chart.yaml` when the chart changes), kubeconform on the
+rendered manifests, and the helm-unittest suites in `charts/gh-patcher/tests/`.
+Run the tests locally with:
+
+```bash
+helm plugin install https://github.com/helm-unittest/helm-unittest.git --version v1.3.0 --verify=false
+helm unittest charts/gh-patcher
+```
+
 ### Chart values
 
 | Value | Default | Purpose |
@@ -196,7 +208,7 @@ config/                  environment configuration
 internal/app/            Uber FX wiring
 internal/repo/           GitHub client (rulesets, collaborators, PRs)
 internal/worker/         repository loop and the patchers
-charts/gh-patcher/       Helm chart (CronJob)
+charts/gh-patcher/       Helm chart (CronJob); tests/ = helm-unittest suites
 pkg/logger/              Zap logger
 scripts/                 gh api helpers for inspecting rulesets by hand
 docs/api-reference.md    GitHub endpoints each client method calls

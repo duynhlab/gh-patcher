@@ -30,10 +30,15 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7
+        with:
+          # ct compares Chart.yaml with the target branch to require a version bump.
+          fetch-depth: 0
 
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
           version: v4.0.5
+
+      - uses: helm/chart-testing-action@720270857a28afd41e2426521a7801db09e9b510 # v2.9.0
 
       - name: Install kubeconform
         env:
@@ -46,14 +51,15 @@ jobs:
           tar -xzf kc.tgz -C "$RUNNER_TEMP" kubeconform
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
 
-      - name: Lint and validate the chart
-        run: |
-          helm lint --strict charts/gh-patcher
-          helm template gh-patcher charts/gh-patcher | kubeconform -strict -summary -
-          # The token Secret name is required; an empty one must not render.
-          if helm template gh-patcher charts/gh-patcher --set token.existingSecret= >/dev/null 2>&1; then
-            echo "::error::chart rendered without token.existingSecret"; exit 1
-          fi
-          if helm template gh-patcher charts/gh-patcher --set env.GITHUB_TOKEN=x >/dev/null 2>&1; then
-            echo "::error::chart rendered a token from values"; exit 1
-          fi
+      - name: Install helm-unittest
+        # Helm 4 cannot verify a plugin installed from git; the tag is pinned.
+        run: helm plugin install https://github.com/helm-unittest/helm-unittest.git --version v1.3.0 --verify=false
+
+      - name: ct lint (helm lint, yamllint, version bump)
+        run: ct lint --target-branch "${{ github.base_ref }}" --chart-dirs charts --validate-maintainers=false --helm-lint-extra-args=--strict
+
+      - name: Schema-check the rendered manifests
+        run: helm template gh-patcher charts/gh-patcher | kubeconform -strict -summary -
+
+      - name: Unit tests
+        run: helm unittest charts/gh-patcher

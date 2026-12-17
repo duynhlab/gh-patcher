@@ -1,0 +1,115 @@
+suite: cronjob
+templates:
+  - templates/cronjob.yaml
+chart:
+  version: 0.1.0
+  appVersion: "1.0.3"
+release:
+  name: gh-patcher
+tests:
+  - it: is a dry run by default
+    asserts:
+      - isKind:
+          of: CronJob
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content:
+            name: DRY_RUN
+            value: "true"
+
+  - it: never runs two jobs at once and does not retry inside a run
+    asserts:
+      - equal:
+          path: spec.concurrencyPolicy
+          value: Forbid
+      - equal:
+          path: spec.jobTemplate.spec.backoffLimit
+          value: 0
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.restartPolicy
+          value: Never
+
+  - it: tags the image with v<appVersion> unless a tag is set
+    asserts:
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].image
+          value: ghcr.io/duynhlab/gh-patcher:v1.0.3
+
+  - it: uses the tag that is set
+    set:
+      image.tag: v9.9.9
+    asserts:
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].image
+          value: ghcr.io/duynhlab/gh-patcher:v9.9.9
+
+  - it: reads the token from the existing secret
+    set:
+      token.existingSecret: my-token
+      token.key: tok
+    asserts:
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content:
+            name: GITHUB_TOKEN
+            valueFrom:
+              secretKeyRef:
+                name: my-token
+                key: tok
+
+  - it: refuses to render without a token secret
+    set:
+      token.existingSecret: ""
+    asserts:
+      - failedTemplate:
+          errorPattern: token.existingSecret is required
+
+  - it: refuses a token placed in values
+    set:
+      env.GITHUB_TOKEN: x
+    asserts:
+      - failedTemplate:
+          errorPattern: not env.GITHUB_TOKEN
+
+  - it: runs non-root, read-only, with no service account token
+    asserts:
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.automountServiceAccountToken
+          value: false
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.securityContext.runAsNonRoot
+          value: true
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.securityContext.runAsUser
+          value: 65532
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem
+          value: true
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation
+          value: false
+
+  - it: renders image pull secrets when given
+    set:
+      imagePullSecrets:
+        - name: ghcr-pull
+    asserts:
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.imagePullSecrets[0].name
+          value: ghcr-pull
+
+  - it: applies the schedule, time zone and suspend values
+    set:
+      schedule: "30 3 * * 1"
+      timeZone: Asia/Ho_Chi_Minh
+      suspend: true
+    asserts:
+      - equal:
+          path: spec.schedule
+          value: "30 3 * * 1"
+      - equal:
+          path: spec.timeZone
+          value: Asia/Ho_Chi_Minh
+      - equal:
+          path: spec.suspend
+          value: true
