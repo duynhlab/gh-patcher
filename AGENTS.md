@@ -71,7 +71,10 @@ See README **Configuration** tables. Critical vars:
 - `DRY_RUN` (defaults to `true` — safe preview)
 - `REPO_PATTERN`, `REPO_API_PATTERN`, `REPO_EXCLUDE_PATTERN`, `REPO_MIN_AGE`
 - `STATUS_CHECK_CONTEXTS` (comma-separated check names for standard ruleset; default `check / Test`). The actual check run name for reusable workflows is `{caller job ID} / {reusable job name}`. The GitHub UI displays a longer form with workflow name and event suffix, but the short form is what rulesets match against.
-- Patcher toggles: `PATCH_*_DISABLED`, `REMOVE_ADMIN_COLLABS_DISABLED`, `ADD_API_COLLABS_*`
+- `DEV_MODEL_STATUS_CHECK_CONTEXTS` (default `pr-checks / validate-pr`): extra required checks in a repository that has `dev`.
+- `REVIEW_TEAMS`, `REVIEW_TEAM_PERMISSION` (default `push`): teams granted on every matched repository.
+- Patcher toggles: `PATCH_*_DISABLED`, `REMOVE_ADMIN_COLLABS_DISABLED`, `ADD_API_COLLABS_*`, `REVIEW_TEAMS_DISABLED`
+- A failed listing or any failed patch exits 1.
 
 ## Safety and operations
 

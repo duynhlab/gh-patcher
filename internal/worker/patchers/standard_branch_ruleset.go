@@ -2,6 +2,7 @@ package patchers
 
 import (
 	"context"
+	"slices"
 
 	"github.com/duynhlab/gh-patcher/config"
 	"github.com/duynhlab/gh-patcher/internal/repo"
@@ -14,15 +15,20 @@ const (
 	MainBranchRuleset     = "gh-main-branch-ruleset"
 )
 
-var pullRequestRule = &github.RepositoryRule{
-	Type: "pull_request",
-	Parameters: mustMarshalParams(map[string]any{
+// buildPullRequestRule requires a reviewed PR. mergeMethods empty leaves
+// the repository's merge settings in charge.
+func buildPullRequestRule(mergeMethods []string) *github.RepositoryRule {
+	params := map[string]any{
 		"required_approving_review_count":   1,
 		"require_code_owner_review":         true,
 		"require_last_push_approval":        true,
 		"required_review_thread_resolution": true,
 		"dismiss_stale_reviews_on_push":     true,
-	}),
+	}
+	if len(mergeMethods) > 0 {
+		params["allowed_merge_methods"] = mergeMethods
+	}
+	return &github.RepositoryRule{Type: "pull_request", Parameters: mustMarshalParams(params)}
 }
 
 func buildStatusCheckRule(contexts []string, strict bool) *github.RepositoryRule {
@@ -41,7 +47,7 @@ func buildStatusCheckRule(contexts []string, strict bool) *github.RepositoryRule
 
 // branchRuleset is the shared shape of the standard and main rulesets: no
 // force-push or deletion, a reviewed PR and the required checks.
-func branchRuleset(name string, include, exclude []string, contexts []string, strict bool) *github.Ruleset {
+func branchRuleset(name string, include, exclude []string, contexts []string, strict bool, mergeMethods []string) *github.Ruleset {
 	return &github.Ruleset{
 		Name:        name,
 		Target:      util.Ptr("branch"),
@@ -68,7 +74,7 @@ func branchRuleset(name string, include, exclude []string, contexts []string, st
 			{Type: "non_fast_forward"},
 			{Type: "deletion"},
 			buildStatusCheckRule(contexts, strict),
-			pullRequestRule,
+			buildPullRequestRule(mergeMethods),
 		},
 	}
 }
@@ -86,12 +92,12 @@ func getStandardBranchRuleset(contexts []string, hasDev bool) *github.Ruleset {
 		return branchRuleset(StandardBranchRuleset,
 			[]string{"~DEFAULT_BRANCH", "refs/heads/dev"},
 			[]string{"refs/heads/main"},
-			contexts, true)
+			contexts, true, nil)
 	}
 	return branchRuleset(StandardBranchRuleset,
 		[]string{"~DEFAULT_BRANCH", "refs/heads/main", "refs/heads/dev"},
 		[]string{},
-		contexts, true)
+		contexts, true, nil)
 }
 
 // getMainBranchRuleset protects main in the dev/main model with the same
@@ -99,11 +105,14 @@ func getStandardBranchRuleset(contexts []string, hasDev bool) *github.Ruleset {
 // pr-checks fails a promotion while main holds a commit dev lacks, and a
 // release tag only promotes the image of the exact tree tested on dev
 // (homelab ADR-092).
+//
+// main accepts merge commits only. A squash promotion would put a commit
+// on main that dev never gets, and the next promotion would replay it.
 func getMainBranchRuleset(contexts []string) *github.Ruleset {
 	return branchRuleset(MainBranchRuleset,
 		[]string{"refs/heads/main"},
 		[]string{},
-		contexts, false)
+		contexts, false, []string{"merge"})
 }
 
 type StandardBranchRulesetPatcher struct {
@@ -135,6 +144,11 @@ func (p *StandardBranchRulesetPatcher) Patch(ctx context.Context, repo *github.R
 		return err
 	}
 	contexts := p.conf.PatchStandardRuleset.StatusCheckContexts
+	if hasDev {
+		// The dev/main rules live in pr-checks; required, they block a
+		// merge instead of only turning red.
+		contexts = append(slices.Clone(contexts), p.conf.PatchStandardRuleset.DevModelStatusCheckContexts...)
+	}
 	if err := p.rulesets.SetRepoRuleset(ctx, owner, name, getStandardBranchRuleset(contexts, hasDev)); err != nil {
 		return err
 	}

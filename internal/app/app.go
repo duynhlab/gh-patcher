@@ -35,6 +35,7 @@ func Invoke(invokers ...interface{}) *fx.App {
 			patchers.NewReleaseTagRulesetPatcher,
 			patchers.NewRemoveAdminCollabsPatcher,
 			patchers.NewAddApiCollabsPatcher,
+			patchers.NewReviewTeamsPatcher,
 		),
 		fx.Supply(conf),
 		fx.Invoke(invokers...),
