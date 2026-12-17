@@ -29,6 +29,7 @@ func Start(
 	conf *config.Config,
 	apiBranchRulesetPatcher *patchers.ApiBranchRulesetPatcher,
 	standardRulesetPatcher *patchers.StandardBranchRulesetPatcher,
+	releaseTagRulesetPatcher *patchers.ReleaseTagRulesetPatcher,
 	removeAdminCollabPatcher *patchers.RemoveAdminCollabsPatcher,
 	apiCollabPatcher *patchers.AddApiCollabsPatcher,
 ) error {
@@ -38,6 +39,7 @@ func Start(
 		patchers: []patchers.Patcher{
 			removeAdminCollabPatcher,
 			standardRulesetPatcher,
+			releaseTagRulesetPatcher,
 			apiBranchRulesetPatcher,
 			apiCollabPatcher,
 		},

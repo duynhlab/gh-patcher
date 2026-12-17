@@ -13,7 +13,9 @@ remaining repository:
 
 | Patcher | What it enforces |
 |---------|------------------|
-| `StandardBranchRuleset` | Ruleset `gh-standard-branch-ruleset` on the default branch, `main` and `dev`: no force-push or deletion, a PR with 1 approval, code-owner review, approval after the last push, resolved threads, and the status checks in `STATUS_CHECK_CONTEXTS` |
+| `StandardBranchRuleset` | Ruleset `gh-standard-branch-ruleset`: no force-push or deletion, a PR with 1 approval, code-owner review, approval after the last push, resolved threads, and the status checks in `STATUS_CHECK_CONTEXTS`, **strict** (the PR must be up to date with its base). It covers the default branch, `main` and `dev`; in a repository that has a `dev` branch it excludes `main`, which gets the next ruleset instead |
+| `MainBranchRuleset` | Only in a repository with a `dev` branch (the dev/main model): ruleset `gh-main-branch-ruleset` on `main` with the same rules but **loose** checks. See [Why main is not strict](#why-main-is-not-strict) |
+| `ReleaseTagRuleset` | Ruleset `gh-release-tag-ruleset` on tags `v*`: a release tag can be created but not moved or deleted; organization admins can bypass it to repair a mis-tag |
 | `ApiBranchRuleset` | Ruleset `gh-api-branch-ruleset` on `main` for repositories matching `REPO_API_PATTERN`: 3 approvals |
 | `RemoveAdminCollabs` | Removes direct collaborators with admin permission |
 | `AddApiCollabs` | Adds the `ADD_API_COLLABS_TEAMS` teams to API repositories and updates `CODEOWNERS` through a PR |
@@ -27,9 +29,33 @@ flowchart TD
     filter --> each[For each repository]
     each --> api[ApiBranchRuleset]
     api --> std[StandardBranchRuleset]
-    std --> rm[RemoveAdminCollabs]
+    std --> mainrs["MainBranchRuleset<br/>(repos with dev)"]
+    mainrs --> tag[ReleaseTagRuleset]
+    tag --> rm[RemoveAdminCollabs]
     rm --> add[AddApiCollabs]
 ```
+
+### Why main is not strict
+
+In the dev/main model a PR into `main` is a promotion from `dev` (merge commit) or a
+hotfix. Every promotion leaves a merge commit on `main` that `dev` does not have. With
+strict checks on `main`, the next promotion would be "out of date", and "Update
+branch" would need a direct push to `dev`, which its own ruleset refuses. Every
+release would then need an extra `main → dev` sync PR, the back-merge of classic
+git-flow.
+
+Strict guards that the merged result was tested with the latest base. Two other
+checks guard that for `main`:
+
+- `pr-checks.yml` (gha-workflows) fails a promotion while `main` holds a non-merge
+  commit that `dev` lacks, i.e. a hotfix not merged back.
+- `build.yml` releases a `v*` tag only by promoting the image of the exact source
+  tree already built and tested on a branch; a different tree has no image, so the
+  release fails.
+
+Rulesets stack and the strictest rule wins, so `main` is **excluded** from the
+standard ruleset, not only added to a loose one. A repository without `dev` keeps
+`main` strict: there `main` is the trunk that feature PRs merge into.
 
 The GitHub calls behind each step are listed in
 [docs/api-reference.md](docs/api-reference.md).
@@ -76,7 +102,7 @@ Everything is set through environment variables.
 | `REPO_LIST_PER_PAGE` / `REPO_LIST_FROM_PAGE` / `REPO_LIST_TO_PAGE` | Listing pages (`-1` = no limit) | `100` / `1` / `-1` |
 | `STATUS_CHECK_CONTEXTS` | Comma-separated required checks for the standard ruleset | `check / Test` |
 | `ADD_API_COLLABS_TEAMS` | Comma-separated team slugs for API repositories | `team-a,team-b` |
-| `PATCH_RULESET_DISABLED` | Turn off both ruleset patchers | `false` |
+| `PATCH_RULESET_DISABLED` | Turn off every ruleset patcher | `false` |
 | `PATCH_STANDARD_RULESET_DISABLED` / `PATCH_API_RULESET_DISABLED` | Turn off one ruleset patcher | `false` |
 | `PATCH_COLLABS_DISABLED` | Turn off both collaborator patchers | `false` |
 | `REMOVE_ADMIN_COLLABS_DISABLED` / `ADD_API_COLLABS_DISABLED` | Turn off one collaborator patcher | `false` |

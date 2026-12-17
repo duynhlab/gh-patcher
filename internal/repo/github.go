@@ -20,6 +20,7 @@ type GithubClient interface {
 	AddCollabTeam(ctx context.Context, owner, repo, team, permission string) error
 	PatchCodeowners(ctx context.Context, owner, repo, branch string, codeowners map[string][]string) error
 	SetRepoRuleset(ctx context.Context, owner, repo string, ruleset *github.Ruleset) error
+	HasBranch(ctx context.Context, owner, repo, branch string) (bool, error)
 }
 
 type githubClient struct {
@@ -429,4 +430,16 @@ func parseRawCodeownerFile(content string) map[string][]string {
 		codeowners[pattern] = append(codeowners[pattern], owners...)
 	}
 	return codeowners
+}
+
+// HasBranch reports whether the branch exists; a 404 means it does not.
+func (c *githubClient) HasBranch(ctx context.Context, owner, repo, branch string) (bool, error) {
+	_, resp, err := c.client.Repositories.GetBranch(ctx, owner, repo, branch, 0)
+	if err == nil {
+		return true, nil
+	}
+	if resp != nil && resp.StatusCode == http.StatusNotFound {
+		return false, nil
+	}
+	return false, fmt.Errorf("get branch %s / %w", branch, err)
 }
