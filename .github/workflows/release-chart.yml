@@ -1,0 +1,63 @@
+name: Release Chart
+
+# Publishes charts/gh-patcher to oci://ghcr.io/duynhlab/charts for every
+# release tag. workflow_dispatch republishes the chart of an existing tag.
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag whose chart to publish (e.g. v1.1.0)
+        required: true
+
+permissions: {}
+
+jobs:
+  publish-chart:
+    name: Publish Helm chart
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      IMAGE: ghcr.io/duynhlab/gh-patcher
+      REGISTRY: oci://ghcr.io/duynhlab/charts
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.0.5
+
+      - name: Check appVersion matches the tag
+        run: |
+          app=$(helm show chart charts/gh-patcher | awk '/^appVersion:/ {gsub(/"/, "", $2); print $2}')
+          if [ "v${app}" != "${TAG}" ]; then
+            echo "::error::Chart appVersion ${app} does not match tag ${TAG}"
+            exit 1
+          fi
+
+      - name: Wait for the release image
+        # Release builds the image in parallel; never publish a chart whose
+        # default image does not exist yet.
+        run: |
+          for _ in $(seq 1 40); do
+            docker manifest inspect "${IMAGE}:${TAG}" >/dev/null 2>&1 && exit 0
+            sleep 15
+          done
+          echo "::error::${IMAGE}:${TAG} not found after 10 minutes"
+          exit 1
+
+      - name: Package and push
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          echo "${GITHUB_TOKEN}" | helm registry login ghcr.io -u "${ACTOR}" --password-stdin
+          helm package charts/gh-patcher -d dist
+          helm push dist/gh-patcher-*.tgz "${REGISTRY}"
