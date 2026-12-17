@@ -29,9 +29,11 @@ type Config struct {
 	PatchRulesetDisabled    bool `env:"PATCH_RULESET_DISABLED" envDefault:"false"`
 	PatchCodeownersDisabled bool `env:"PATCH_CODEOWNERS_DISABLED" envDefault:"false"`
 	PatchCollabsDisabled    bool `env:"PATCH_COLLABS_DISABLED" envDefault:"false"`
-	PatchStandardRuleset struct {
+	PatchStandardRuleset    struct {
 		Disabled            bool     `env:"PATCH_STANDARD_RULESET_DISABLED" envDefault:"false"`
 		StatusCheckContexts []string `env:"STATUS_CHECK_CONTEXTS" envDefault:"check / Test" envSeparator:","`
+		// Added to the required checks of a repository that has a dev branch.
+		DevModelStatusCheckContexts []string `env:"DEV_MODEL_STATUS_CHECK_CONTEXTS" envDefault:"pr-checks / validate-pr" envSeparator:","`
 	}
 	PatchApiRuleset struct {
 		Disabled bool `env:"PATCH_API_RULESET_DISABLED" envDefault:"false"`
@@ -39,6 +41,13 @@ type Config struct {
 	AddApiCollabs struct {
 		Disabled bool     `env:"ADD_API_COLLABS_DISABLED" envDefault:"false"`
 		Teams    []string `env:"ADD_API_COLLABS_TEAMS" envDefault:"team-a,team-b"`
+	}
+	// Teams granted on every repository matched by REPO_PATTERN, so a code
+	// owner other than the author can approve.
+	ReviewTeams struct {
+		Disabled   bool     `env:"REVIEW_TEAMS_DISABLED" envDefault:"false"`
+		Teams      []string `env:"REVIEW_TEAMS" envSeparator:","`
+		Permission string   `env:"REVIEW_TEAM_PERMISSION" envDefault:"push"`
 	}
 	RemoveAdminCollabs struct {
 		Disabled bool `env:"REMOVE_ADMIN_COLLABS_DISABLED" envDefault:"false"`

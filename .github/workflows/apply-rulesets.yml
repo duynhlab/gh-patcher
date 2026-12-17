@@ -35,6 +35,10 @@ jobs:
           REPO_PATTERN: ".*-service frontend pkg"
           REPO_EXCLUDE_PATTERN: "^$"
           STATUS_CHECK_CONTEXTS: "check / Test"
+          # Required on top in a repository with dev (homelab ADR-091).
+          DEV_MODEL_STATUS_CHECK_CONTEXTS: "pr-checks / validate-pr,gitleaks / Gitleaks Scan"
+          # duyhenryer + duynhbot: the code-owner approval that is not the author (homelab #1698).
+          REVIEW_TEAMS: "platform-team"
           DRY_RUN: ${{ github.event.inputs.dry_run || 'false' }}
           CONTINUE_ON_ERROR: "true"
         run: ./gh-patcher

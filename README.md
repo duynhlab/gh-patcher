@@ -14,11 +14,12 @@ remaining repository:
 | Patcher | What it enforces |
 |---------|------------------|
 | `StandardBranchRuleset` | Ruleset `gh-standard-branch-ruleset`: no force-push or deletion, a PR with 1 approval, code-owner review, approval after the last push, resolved threads, and the status checks in `STATUS_CHECK_CONTEXTS`, **strict** (the PR must be up to date with its base). It covers the default branch, `main` and `dev`; in a repository that has a `dev` branch it excludes `main`, which gets the next ruleset instead |
-| `MainBranchRuleset` | Only in a repository with a `dev` branch (the dev/main model): ruleset `gh-main-branch-ruleset` on `main` with the same rules but **loose** checks. See [Why main is not strict](#why-main-is-not-strict) |
+| `MainBranchRuleset` | Only in a repository with a `dev` branch (the dev/main model): ruleset `gh-main-branch-ruleset` on `main` with the same rules but **loose** checks, and **merge commits only**. See [Why main is not strict](#why-main-is-not-strict). In such a repository both branch rulesets also require the checks in `DEV_MODEL_STATUS_CHECK_CONTEXTS` |
 | `ReleaseTagRuleset` | Ruleset `gh-release-tag-ruleset` on tags `v*`: a release tag can be created but not moved or deleted; organization admins can bypass it to repair a mis-tag |
 | `ApiBranchRuleset` | Ruleset `gh-api-branch-ruleset` on `main` for repositories matching `REPO_API_PATTERN`: 3 approvals |
 | `RemoveAdminCollabs` | Removes direct collaborators with admin permission |
 | `AddApiCollabs` | Adds the `ADD_API_COLLABS_TEAMS` teams to API repositories and updates `CODEOWNERS` through a PR |
+| `ReviewTeams` | Grants the `REVIEW_TEAMS` teams `REVIEW_TEAM_PERMISSION` on every matched repository, so a code owner other than the pull request's author can approve |
 
 A ruleset with the same name is updated; otherwise it is created. Dry-run is
 **on by default**: the run logs what it would change and changes nothing.
@@ -33,6 +34,7 @@ flowchart TD
     mainrs --> tag[ReleaseTagRuleset]
     tag --> rm[RemoveAdminCollabs]
     rm --> add[AddApiCollabs]
+    add --> review[ReviewTeams]
 ```
 
 ### Why main is not strict
@@ -52,6 +54,11 @@ checks guard that for `main`:
 - `build.yml` releases a `v*` tag only by promoting the image of the exact source
   tree already built and tested on a branch; a different tree has no image, so the
   release fails.
+
+The rules themselves are required checks, so a failure blocks the merge rather
+than only turning red: `DEV_MODEL_STATUS_CHECK_CONTEXTS` defaults to
+`pr-checks / validate-pr`. `main` also allows only merge commits: a squash
+promotion would leave a commit on `main` that `dev` never gets.
 
 Rulesets stack and the strictest rule wins, so `main` is **excluded** from the
 standard ruleset, not only added to a loose one. A repository without `dev` keeps
@@ -101,11 +108,13 @@ Everything is set through environment variables.
 | `REPO_MIN_AGE` | Skip repositories created more recently than this | `0s` |
 | `REPO_LIST_PER_PAGE` / `REPO_LIST_FROM_PAGE` / `REPO_LIST_TO_PAGE` | Listing pages (`-1` = no limit) | `100` / `1` / `-1` |
 | `STATUS_CHECK_CONTEXTS` | Comma-separated required checks for the standard ruleset | `check / Test` |
+| `DEV_MODEL_STATUS_CHECK_CONTEXTS` | Comma-separated checks added to both branch rulesets in a repository that has `dev` | `pr-checks / validate-pr` |
 | `ADD_API_COLLABS_TEAMS` | Comma-separated team slugs for API repositories | `team-a,team-b` |
+| `REVIEW_TEAMS` / `REVIEW_TEAM_PERMISSION` | Comma-separated team slugs granted on every matched repository, and their permission | none / `push` |
 | `PATCH_RULESET_DISABLED` | Turn off every ruleset patcher | `false` |
 | `PATCH_STANDARD_RULESET_DISABLED` / `PATCH_API_RULESET_DISABLED` | Turn off one ruleset patcher | `false` |
-| `PATCH_COLLABS_DISABLED` | Turn off both collaborator patchers | `false` |
-| `REMOVE_ADMIN_COLLABS_DISABLED` / `ADD_API_COLLABS_DISABLED` | Turn off one collaborator patcher | `false` |
+| `PATCH_COLLABS_DISABLED` | Turn off every collaborator patcher | `false` |
+| `REMOVE_ADMIN_COLLABS_DISABLED` / `ADD_API_COLLABS_DISABLED` / `REVIEW_TEAMS_DISABLED` | Turn off one collaborator patcher | `false` |
 | `PATCH_CODEOWNERS_DISABLED` | Skip the `CODEOWNERS` PR | `false` |
 | `APP_START_TIMEOUT` / `APP_STOP_TIMEOUT` | Uber FX start and stop timeouts | `1m` |
 
@@ -155,9 +164,9 @@ non-root with a read-only root filesystem and no service account token.
    ```
 
    Expect `[DRY-RUN] Create/Update ruleset …` for each matched repository
-   and a final `Done: N repositories listed`. A failed run still ends the
-   Job as `Complete` (gh-patcher exits 0, issue #31), so check the log for
-   `ERROR`, not the Job status.
+   and a final `Done: N repositories listed`. A run that fails to list the
+   repositories, or in which any patcher fails, exits 1, so the Job and the
+   workflow run fail.
 
 4. When the dry-run log is right, apply for real and widen the pattern:
 

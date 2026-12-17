@@ -105,3 +105,78 @@ func TestStandardRulesetDevMainRepo(t *testing.T) {
 		}
 	}
 }
+
+func ruleParams(t *testing.T, r *github.Ruleset, typ string) map[string]any {
+	t.Helper()
+	for _, rule := range r.Rules {
+		if rule.Type != typ {
+			continue
+		}
+		var p map[string]any
+		if err := json.Unmarshal(*rule.Parameters, &p); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	t.Fatalf("%s has no %s rule", r.Name, typ)
+	return nil
+}
+
+func contextsOf(t *testing.T, r *github.Ruleset) []string {
+	t.Helper()
+	var out []string
+	for _, c := range ruleParams(t, r, "required_status_checks")["required_status_checks"].([]any) {
+		out = append(out, c.(map[string]any)["context"].(string))
+	}
+	return out
+}
+
+func patchWith(t *testing.T, hasDev bool, devModel []string) map[string]*github.Ruleset {
+	t.Helper()
+	conf := &config.Config{}
+	conf.PatchStandardRuleset.StatusCheckContexts = []string{"check / Test"}
+	conf.PatchStandardRuleset.DevModelStatusCheckContexts = devModel
+	f := &fakeGH{hasDev: hasDev, set: map[string]*github.Ruleset{}}
+	repoObj := &github.Repository{Name: util.Ptr("svc"), Owner: &github.User{Login: util.Ptr("org")}}
+	if err := NewStandardBranchRulesetPatcher(conf, f).Patch(context.Background(), repoObj); err != nil {
+		t.Fatal(err)
+	}
+	return f.set
+}
+
+// In the dev/main model the pr-checks rules must block a merge, so their
+// check is required on dev and main; a trunk repo (pkg) does not run it.
+func TestDevModelRequiredChecks(t *testing.T) {
+	devModel := []string{"pr-checks / validate-pr", "gitleaks / Gitleaks Scan"}
+	want := []string{"check / Test", "pr-checks / validate-pr", "gitleaks / Gitleaks Scan"}
+	set := patchWith(t, true, devModel)
+	for _, name := range []string{StandardBranchRuleset, MainBranchRuleset} {
+		if got := contextsOf(t, set[name]); !slices.Equal(got, want) {
+			t.Errorf("%s contexts = %v, want %v", name, got, want)
+		}
+	}
+	trunk := patchWith(t, false, devModel)
+	if got := contextsOf(t, trunk[StandardBranchRuleset]); !slices.Equal(got, []string{"check / Test"}) {
+		t.Errorf("trunk contexts = %v, want only check / Test", got)
+	}
+}
+
+// main takes merge commits only; dev keeps the repository's merge methods.
+func TestMainAllowsOnlyMergeCommits(t *testing.T) {
+	set := patchWith(t, true, nil)
+	got := ruleParams(t, set[MainBranchRuleset], "pull_request")["allowed_merge_methods"]
+	if !slices.Equal(toStrings(got), []string{"merge"}) {
+		t.Errorf("main allowed_merge_methods = %v, want [merge]", got)
+	}
+	if _, ok := ruleParams(t, set[StandardBranchRuleset], "pull_request")["allowed_merge_methods"]; ok {
+		t.Error("dev must not restrict merge methods")
+	}
+}
+
+func toStrings(v any) []string {
+	var out []string
+	for _, s := range v.([]any) {
+		out = append(out, s.(string))
+	}
+	return out
+}
