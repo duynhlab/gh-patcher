@@ -2,5 +2,5 @@ apiVersion: v2
 name: gh-patcher
 description: Runs gh-patcher as a CronJob to keep GitHub rulesets and collaborators in line across an organization.
 type: application
-version: 0.1.0
-appVersion: "1.0.3"
+version: 0.1.1
+appVersion: "1.1.0"
