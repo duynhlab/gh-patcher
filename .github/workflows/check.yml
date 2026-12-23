@@ -6,33 +6,40 @@ on:
       - main
       - dev
 
+permissions:
+  contents: read
+
+# A newer push to the same PR makes this run obsolete.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   check:
-    name: Lint and Test
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
+    uses: duynhlab/gha-workflows/.github/workflows/check.yml@b585c49eeb9a0e687834eaa949f6d3936c00b057 # main
+    with:
+      language: go
+      command-test: 'go build ./... && go test -race -coverprofile=coverage.out ./...'
+    permissions:
+      contents: read
 
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
+  security:
+    uses: duynhlab/gha-workflows/.github/workflows/security.yml@b585c49eeb9a0e687834eaa949f6d3936c00b057 # main
+    with:
+      language: go
+    permissions:
+      contents: read
+      security-events: write
 
-      - name: Run tests
-        run: go test ./... -coverprofile=coverage.out -v
-
-      - name: Archive coverage for SonarQube
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: coverage-report
-          path: coverage.out
-          retention-days: 1
-
-      - name: Build check
-        run: go build ./...
+  gitleaks:
+    uses: duynhlab/gha-workflows/.github/workflows/gitleaks.yml@b585c49eeb9a0e687834eaa949f6d3936c00b057 # main
+    permissions:
+      contents: read
+      security-events: write
 
   sonar:
-    needs: check
-    uses: duynhlab/gha-workflows/.github/workflows/sonarqube.yml@fe56a46e3b31126b102fa6605daae075e3ce2184 # main
+    needs: [check, gitleaks]
+    uses: duynhlab/gha-workflows/.github/workflows/sonarqube.yml@b585c49eeb9a0e687834eaa949f6d3936c00b057 # main
     with:
       project-key: 'duynhlab_${{ github.event.repository.name }}'
       organization: 'duynhlab'

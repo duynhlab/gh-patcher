@@ -220,9 +220,11 @@ docker run --rm -e GITHUB_TOKEN -e REPO_PATTERN='^user-service$' \
   ghcr.io/duynhlab/gh-patcher:<version>
 ```
 
-Run the tests with `go test ./...`. CI sends their coverage profile to
-SonarQube Cloud (`duynhlab_gh-patcher`) from pull requests and from pushes to
-`main` and `dev`, through the shared `sonarqube.yml` of `gha-workflows`.
+Run the tests with `go test ./...`. Pull requests and pushes to `main` and
+`dev` run the shared workflows of `gha-workflows`: `check.yml` (build and
+race tests), `security.yml` (govulncheck), `gitleaks.yml` and `sonarqube.yml`,
+which sends the coverage profile to SonarQube Cloud (`duynhlab_gh-patcher`).
+Pull requests also lint and test the Helm chart.
 
 ## Release
 

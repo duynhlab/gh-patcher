@@ -1,6 +1,6 @@
 module github.com/duynhlab/gh-patcher
 
-go 1.26.0
+go 1.26.12
 
 require (
 	github.com/caarlos0/env/v6 v6.10.1
