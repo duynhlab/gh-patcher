@@ -32,7 +32,7 @@ jobs:
 
   sonar:
     needs: check
-    uses: duynhlab/gha-workflows/.github/workflows/sonarqube.yml@8862a21c7de9207ce7a60f38235e018f27c6a421 # main
+    uses: duynhlab/gha-workflows/.github/workflows/sonarqube.yml@fe56a46e3b31126b102fa6605daae075e3ce2184 # main
     with:
       project-key: 'duynhlab_${{ github.event.repository.name }}'
       organization: 'duynhlab'
