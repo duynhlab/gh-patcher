@@ -94,5 +94,6 @@ See README **Configuration** tables. Critical vars:
 ## Tests
 
 - Patcher tests use a fake `GithubClient` that embeds the interface and overrides only the methods under test.
+- `internal/repo/client_test.go` runs the client against an `httptest` server. A call to a route the test did not set fails the test.
 - `internal/worker/worker_test.go` runs `worker.Start` through fx and reads the exit code from `app.Wait()`.
 - New tests use the standard `testing` package. SonarQube Cloud fails new code below 80% coverage.
