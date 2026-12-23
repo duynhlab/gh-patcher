@@ -23,9 +23,11 @@ For token setup, CI workflows, Docker, and Kubernetes, see [README.md](README.md
 The worker runs patchers in this order (see `worker.Start`):
 
 1. `RemoveAdminCollabsPatcher`
-2. `StandardBranchRulesetPatcher`
-3. `ApiBranchRulesetPatcher`
-4. `AddApiCollabsPatcher`
+2. `StandardBranchRulesetPatcher` (also writes `gh-main-branch-ruleset` when the repository has a `dev` branch)
+3. `ReleaseTagRulesetPatcher`
+4. `ApiBranchRulesetPatcher`
+5. `AddApiCollabsPatcher`
+6. `ReviewTeamsPatcher`
 
 Repo filtering: `REPO_PATTERN` is a regex (multiple alternatives separated by spaces = OR). `REPO_API_PATTERN` selects repos that get the API ruleset and API collab/CODEOWNERS behavior when those patchers apply.
 
@@ -38,6 +40,7 @@ Defined in [internal/repo/github.go](internal/repo/github.go):
 - `AddCollabTeam`
 - `PatchCodeowners`
 - `SetRepoRuleset`
+- `HasBranch`
 
 ## GithubClient + GitHub REST surface
 
@@ -50,7 +53,7 @@ Implementation touches these **go-github** / REST areas (some calls are only ins
 - **Git**: `CreateRef`
 - **Pull requests**: `Create`, `Merge`
 
-**API surface table** (same as README):
+**API surface table**:
 
 | `GithubClient` method | Role | Primary GitHub API (go-github) |
 |----------------------|------|--------------------------------|
@@ -58,6 +61,7 @@ Implementation touches these **go-github** / REST areas (some calls are only ins
 | `RemoveAdminCollabs` | Drop direct admin users | `ListCollaborators` + `RemoveCollaborator` |
 | `SetRepoRuleset` | Create or update a named ruleset | `GetAllRulesets`, then `CreateRuleset` or `UpdateRuleset` |
 | `AddCollabTeam` | Grant a team access to a repo | `Teams.AddTeamRepoBySlug` |
+| `HasBranch` | Detect the dev/main model (a 404 means no branch) | `Repositories.GetBranch` |
 | `PatchCodeowners` | Update `CODEOWNERS` via a PR | `GetContents`, `GetBranch`, `CreateRef`, `UpdateFile`, `PullRequests.Create`, `PullRequests.Merge` |
 
 Full architecture and integration **Mermaid** diagrams: [README.md](README.md) (section **Overview**).
@@ -84,5 +88,11 @@ See README **Configuration** tables. Critical vars:
 
 ## Conventions
 
-- Ruleset names include **`gh-standard-branch-ruleset`** and **`gh-api-branch-ruleset`** (see patchers under `internal/worker/patchers/`).
+- Ruleset names: **`gh-standard-branch-ruleset`**, **`gh-main-branch-ruleset`**, **`gh-release-tag-ruleset`** and **`gh-api-branch-ruleset`** (constants in the patchers under `internal/worker/patchers/`).
 - Automated PRs and commit messages may use **`[ghp]`**; branches may use **`hotfix/ghp/...`** — see [internal/repo/github.go](internal/repo/github.go).
+
+## Tests
+
+- Patcher tests use a fake `GithubClient` that embeds the interface and overrides only the methods under test.
+- `internal/worker/worker_test.go` runs `worker.Start` through fx and reads the exit code from `app.Wait()`.
+- New tests use the standard `testing` package. SonarQube Cloud fails new code below 80% coverage.
