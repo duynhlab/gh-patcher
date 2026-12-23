@@ -20,8 +20,28 @@ jobs:
       - name: Run tests
         run: go test ./... -coverprofile=coverage.out -v
 
+      - name: Archive coverage for SonarQube
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: coverage-report
+          path: coverage.out
+          retention-days: 1
+
       - name: Build check
         run: go build ./...
+
+  sonar:
+    needs: check
+    uses: duynhlab/gha-workflows/.github/workflows/sonarqube.yml@8862a21c7de9207ce7a60f38235e018f27c6a421 # main
+    with:
+      project-key: 'duynhlab_${{ github.event.repository.name }}'
+      organization: 'duynhlab'
+      fail-on-quality-gate: false
+    secrets:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+    permissions:
+      contents: read
+      pull-requests: read
 
   chart:
     name: Lint Chart
