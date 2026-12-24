@@ -5,12 +5,29 @@ protection, release-tag protection and review policy, from one policy file.
 
 ## Why
 
-Organization-wide rulesets need GitHub Enterprise. Without it, each
-repository carries its own rulesets and collaborators, set by hand, and they
-drift: a new repository starts unprotected, a required check is renamed in
-one place, an admin is added for a fix and never removed. gh-patcher writes
-the same rules to every repository the policy selects, every night, so the
-policy file is the one place they are decided and reviewed.
+On GitHub Free for organizations, a ruleset can only be set on each public
+repository by itself: organization rulesets, which target many repositories
+by name pattern or custom property, need GitHub Team or Enterprise. Set by
+hand, the repositories drift: a new one starts unprotected, a required check
+is renamed in one place, an admin is added for a fix and never removed.
+
+gh-patcher writes the repository rulesets and team grants the policy file
+decides to every repository it selects, every night. It gives a Free
+organization what organization rulesets give a paid one, plus what they do
+not cover:
+
+| | Organization rulesets (Team, Enterprise) | gh-patcher |
+|---|---|---|
+| Plan | Paid | Free (public repositories) or any |
+| Policy lives in | Organization settings | A YAML file in git, changed by pull request |
+| Per-repository differences | One ruleset per target set | Rules merge per repository: checks, teams, patchers |
+| Adapts to the repository | No | Adds the `main` ruleset only where a `dev` branch exists |
+| Teams, admin collaborators, `CODEOWNERS` | Not covered | Granted, removed, opened as a pull request |
+| Preview | Evaluate mode (Enterprise) | Dry-run by default |
+
+Limits: on GitHub Free a private repository cannot have rulesets at all, and
+a repository admin can edit a repository ruleset until the next run puts it
+back; organization rulesets cannot be edited from the repository.
 
 ## Features
 
