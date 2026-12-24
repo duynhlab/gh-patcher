@@ -197,7 +197,7 @@ helm unittest charts/gh-patcher
 |-------|---------|---------|
 | `schedule` / `timeZone` | `0 2 * * *` / `UTC` | When the CronJob runs |
 | `suspend` | `false` | Pause the schedule |
-| `image.repository` / `image.tag` | `ghcr.io/duynhlab/gh-patcher` / `v<appVersion>` | Image to run |
+| `image.repository` / `image.tag` | `ghcr.io/duynhlab/gh-patcher/gh-patcher` / `<appVersion>` | Image to run |
 | `imagePullSecrets` | `[]` | Pull secrets, for a private registry mirror |
 | `token.existingSecret` / `token.key` | `gh-patcher-token` / `GITHUB_TOKEN` | Secret holding the token (required) |
 | `env` | `GITHUB_ORG`, `DRY_RUN=true`, `REPO_PATTERN` | Any variable from [Configuration](#configuration); `GITHUB_TOKEN` here is refused |
@@ -217,7 +217,7 @@ Or from the container image:
 
 ```bash
 docker run --rm -e GITHUB_TOKEN -e REPO_PATTERN='^user-service$' \
-  ghcr.io/duynhlab/gh-patcher:<version>
+  ghcr.io/duynhlab/gh-patcher/gh-patcher:<version>
 ```
 
 Run the tests with `go test ./...` and the linter with `golangci-lint run`
@@ -229,12 +229,22 @@ golangci-lint), `security.yml` (govulncheck), `gitleaks.yml` and
 
 ## Release
 
-Pushing a `v*` tag runs `.github/workflows/release.yml`. It builds binaries
-for linux and darwin on amd64 and arm64, pushes
-`ghcr.io/duynhlab/gh-patcher:<tag>` (and `latest`), and creates a GitHub
-Release with the binaries attached.
+`build.yml` releases through the shared workflows of `gha-workflows`, as
+the service repositories do:
 
-The same tag runs `.github/workflows/release-chart.yml`. It fails if
+- A push to `main` or `dev` builds the image of that source tree for amd64
+  and arm64, scans it with Trivy, pushes
+  `ghcr.io/duynhlab/gh-patcher/gh-patcher:sha-<short>` and signs it with
+  cosign.
+- A `v1.2.3` tag builds nothing: it adds `1.2.3` and `1.2` to the image
+  already built from the same tree, so tag a commit that has been pushed to
+  a branch. Image tags carry no `v` and there is no `latest`.
+- The same tag runs GoReleaser (`.goreleaser.yaml`): a GitHub Release with
+  `gh-patcher-<version>-<os>-<arch>.tar.gz` for linux and darwin on amd64 and
+  arm64, `checksums.txt` and its cosign bundle
+  `checksums.txt.sigstore.json`.
+
+The tag also runs `.github/workflows/release-chart.yml`. It fails if
 `appVersion` in `Chart.yaml` does not match the tag, waits for the release
 image, then pushes the chart to `oci://ghcr.io/duynhlab/charts`. To
 republish the chart of an existing tag, run **Release Chart** with that tag.

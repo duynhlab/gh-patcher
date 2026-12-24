@@ -23,7 +23,7 @@ jobs:
       packages: write
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
-      IMAGE: ghcr.io/duynhlab/gh-patcher
+      IMAGE: ghcr.io/duynhlab/gh-patcher/gh-patcher
       REGISTRY: oci://ghcr.io/duynhlab/charts
     steps:
       - uses: actions/checkout@v7
@@ -43,14 +43,14 @@ jobs:
           fi
 
       - name: Wait for the release image
-        # Release builds the image in parallel; never publish a chart whose
-        # default image does not exist yet.
+        # Build tags the image in parallel, as X.Y.Z without the v; never
+        # publish a chart whose default image does not exist yet.
         run: |
           for _ in $(seq 1 40); do
-            docker manifest inspect "${IMAGE}:${TAG}" >/dev/null 2>&1 && exit 0
+            docker manifest inspect "${IMAGE}:${TAG#v}" >/dev/null 2>&1 && exit 0
             sleep 15
           done
-          echo "::error::${IMAGE}:${TAG} not found after 10 minutes"
+          echo "::error::${IMAGE}:${TAG#v} not found after 10 minutes"
           exit 1
 
       - name: Package and push
