@@ -1,6 +1,6 @@
 # Agent notes for gh-patcher
 
-For token setup, CI workflows, Docker, and Kubernetes, see [README.md](README.md).
+For token setup, the scheduled run, Docker and Kubernetes see [docs/operations.md](docs/operations.md); CI and releases are in [docs/development.md](docs/development.md).
 
 ## Purpose
 
@@ -13,7 +13,8 @@ For token setup, CI workflows, Docker, and Kubernetes, see [README.md](README.md
 | [main.go](main.go) | Entry point |
 | [cmd/root.go](cmd/root.go) | Cobra CLI, wires FX app |
 | [internal/app/app.go](internal/app/app.go) | Uber FX: provides `GithubClient`, patchers, supplies `config` |
-| [config/config.go](config/config.go) | Env-based configuration (`caarlos0/env`) |
+| [config/config.go](config/config.go) | Runtime configuration from the environment (`caarlos0/env`) |
+| [config/policy.go](config/policy.go) | Policy file: patterns, rules, per-repository settings (`Policy.Resolve`) |
 | [internal/worker/worker.go](internal/worker/worker.go) | Lists org repos, filters, runs patchers in order |
 | [internal/worker/patchers/](internal/worker/patchers/) | Patcher implementations |
 | [internal/repo/github.go](internal/repo/github.go) | `GithubClient` implementation and helpers (`patchFileViaPR`, `createBranch`, etc.) |
@@ -29,7 +30,7 @@ The worker runs patchers in this order (see `worker.Start`):
 5. `AddApiCollabsPatcher`
 6. `ReviewTeamsPatcher`
 
-Repo filtering: `REPO_PATTERN` is a regex (multiple alternatives separated by spaces = OR). `REPO_API_PATTERN` selects repos that get the API ruleset and API collab/CODEOWNERS behavior when those patchers apply.
+Repo selection and settings come from the policy file (`CONFIG_FILE`, default `gh-patcher.yaml`); `examples/gh-patcher.yaml` documents every field and pattern. The worker skips a patcher the resolved settings turn off; `api: true` selects the API ruleset and API collab/CODEOWNERS behavior. A new patcher name must be added to `config.PatcherNames`.
 
 ## GithubClient interface
 
@@ -64,20 +65,16 @@ Implementation touches these **go-github** / REST areas (some calls are only ins
 | `HasBranch` | Detect the dev/main model (a 404 means no branch) | `Repositories.GetBranch` |
 | `PatchCodeowners` | Update `CODEOWNERS` via a PR | `GetContents`, `GetBranch`, `CreateRef`, `UpdateFile`, `PullRequests.Create`, `PullRequests.Merge` |
 
-Full architecture and integration **Mermaid** diagrams: [README.md](README.md) (section **Overview**).
+How a run works (Mermaid): [README.md](README.md#how-it-works); each ruleset: [docs/rulesets.md](docs/rulesets.md).
 
 ## Environment variables
 
-See README **Configuration** tables. Critical vars:
+See [docs/configuration.md](docs/configuration.md). Critical vars:
 
 - `GITHUB_TOKEN` (required)
 - `GITHUB_ORG`
 - `DRY_RUN` (defaults to `true` — safe preview)
-- `REPO_PATTERN`, `REPO_API_PATTERN`, `REPO_EXCLUDE_PATTERN`, `REPO_MIN_AGE`
-- `STATUS_CHECK_CONTEXTS` (comma-separated check names for standard ruleset; default `check / Test`). The actual check run name for reusable workflows is `{caller job ID} / {reusable job name}`. The GitHub UI displays a longer form with workflow name and event suffix, but the short form is what rulesets match against.
-- `DEV_MODEL_STATUS_CHECK_CONTEXTS` (default `pr-checks / validate-pr`): extra required checks in a repository that has `dev`.
-- `REVIEW_TEAMS`, `REVIEW_TEAM_PERMISSION` (default `push`): teams granted on every matched repository.
-- Patcher toggles: `PATCH_*_DISABLED`, `REMOVE_ADMIN_COLLABS_DISABLED`, `ADD_API_COLLABS_*`, `REVIEW_TEAMS_DISABLED`
+- `CONFIG_FILE`: the policy file (see [docs/configuration.md](docs/configuration.md#policy-file)). Required check names in `statusChecks` are `{caller job ID} / {reusable job name}`; the GitHub UI displays a longer form with workflow name and event suffix, but the short form is what rulesets match against.
 - A failed listing or any failed patch exits 1.
 
 ## Safety and operations
