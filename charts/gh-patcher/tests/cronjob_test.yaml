@@ -113,3 +113,27 @@ tests:
       - equal:
           path: spec.suspend
           value: true
+
+  - it: reads the policy from the mounted ConfigMap
+    asserts:
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].env
+          content:
+            name: CONFIG_FILE
+            value: /etc/gh-patcher/gh-patcher.yaml
+      - contains:
+          path: spec.jobTemplate.spec.template.spec.containers[0].volumeMounts
+          content:
+            name: config
+            mountPath: /etc/gh-patcher
+            readOnly: true
+      - equal:
+          path: spec.jobTemplate.spec.template.spec.volumes[0].configMap.name
+          value: gh-patcher
+
+  - it: refuses a config file path placed in env
+    set:
+      env.CONFIG_FILE: /tmp/x.yaml
+    asserts:
+      - failedTemplate:
+          errorPattern: not env.CONFIG_FILE

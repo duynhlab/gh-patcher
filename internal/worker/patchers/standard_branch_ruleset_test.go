@@ -6,7 +6,6 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/duynhlab/gh-patcher/config"
 	"github.com/duynhlab/gh-patcher/internal/repo"
 	"github.com/duynhlab/gh-patcher/internal/util"
 	"github.com/google/go-github/v56/github"
@@ -47,11 +46,9 @@ func strictOf(t *testing.T, r *github.Ruleset) bool {
 
 func patch(t *testing.T, hasDev bool) map[string]*github.Ruleset {
 	t.Helper()
-	conf := &config.Config{}
-	conf.PatchStandardRuleset.StatusCheckContexts = []string{"check / Test"}
 	f := &fakeGH{hasDev: hasDev, set: map[string]*github.Ruleset{}}
 	repoObj := &github.Repository{Name: util.Ptr("svc"), Owner: &github.User{Login: util.Ptr("org")}}
-	if err := NewStandardBranchRulesetPatcher(conf, f).Patch(context.Background(), repoObj); err != nil {
+	if err := NewStandardBranchRulesetPatcher(f).Patch(context.Background(), repoObj, settings(t)); err != nil {
 		t.Fatal(err)
 	}
 	return f.set
@@ -145,12 +142,11 @@ func contextsOf(t *testing.T, r *github.Ruleset) []string {
 
 func patchWith(t *testing.T, hasDev bool, devModel []string) map[string]*github.Ruleset {
 	t.Helper()
-	conf := &config.Config{}
-	conf.PatchStandardRuleset.StatusCheckContexts = []string{"check / Test"}
-	conf.PatchStandardRuleset.DevModelStatusCheckContexts = devModel
+	s := settings(t)
+	s.DevModelStatusChecks = devModel
 	f := &fakeGH{hasDev: hasDev, set: map[string]*github.Ruleset{}}
 	repoObj := &github.Repository{Name: util.Ptr("svc"), Owner: &github.User{Login: util.Ptr("org")}}
-	if err := NewStandardBranchRulesetPatcher(conf, f).Patch(context.Background(), repoObj); err != nil {
+	if err := NewStandardBranchRulesetPatcher(f).Patch(context.Background(), repoObj, s); err != nil {
 		t.Fatal(err)
 	}
 	return f.set

@@ -1,0 +1,78 @@
+# Example gh-patcher policy: every field and pattern the file supports.
+# gh-patcher reads the file named by CONFIG_FILE (default gh-patcher.yaml).
+#
+# Which repositories are patched
+#   A repository is patched when at least one rule under `repos` matches it
+#   and no `exclude` pattern does. Archived repositories are always skipped.
+#
+# Patterns (in `match` and `exclude`)
+#   user-service      exact name
+#   *-service         glob: * any run of characters, ? one character
+#   [a-c]*-api        glob: a character class
+#   re:^api-(v1|v2)$  regular expression (Go RE2) after "re:"; it must match
+#                     the whole name, so the ^ and $ are optional
+#
+# How settings combine
+#   built-in defaults -> `defaults` -> every matching rule, in file order.
+#   A later rule replaces only the fields it sets. A list replaces the
+#   earlier list; [] clears it.
+
+# Repositories never patched, even when a rule matches them.
+exclude:
+  - "*-sandbox"
+  - "re:^tmp-.*"
+
+# Skip repositories created less than this long ago (Go duration).
+minAge: 24h
+
+# Applied to every selected repository before the rules. The values shown
+# are the built-in defaults, except reviewTeams.
+defaults:
+  # Required checks of the standard ruleset on the default branch.
+  statusChecks: ["check / Test"]
+  # Added to both branch rulesets when the repository has a dev branch.
+  devModelStatusChecks: ["pr-checks / validate-pr"]
+  # Teams granted on the repository, so a code owner other than the author
+  # can approve. Permission: pull, triage, push, maintain or admin.
+  reviewTeams: ["platform-team"]
+  reviewTeamPermission: push
+  # API repositories get the API ruleset (3 approvals on main), the
+  # apiTeams with push and a CODEOWNERS pull request naming them.
+  api: false
+  apiTeams: []
+  # Turn single patchers on or off. All of them run by default.
+  patchers:
+    remove-admin-collabs: true
+    standard-branch-ruleset: true
+    release-tag-ruleset: true
+    api-branch-ruleset: true
+    add-api-collabs: true
+    review-teams: true
+    codeowners: true
+
+repos:
+  # Exact names and globs in one rule.
+  - match: ["frontend", "admin-service", "pkg", "*-service"]
+
+  # Services on the dev/main model also require the PR rules and gitleaks.
+  - match: ["*-service", "frontend"]
+    devModelStatusChecks:
+      - "pr-checks / validate-pr"
+      - "gitleaks / Gitleaks Scan"
+
+  # One repository with an extra required check.
+  - match: ["payment-service"]
+    statusChecks: ["check / Test", "check / Integration Test"]
+
+  # API repositories selected by a regular expression.
+  - match: ["re:^api-(orders|billing)$"]
+    api: true
+    apiTeams: ["team-a", "team-b"]
+    patchers:
+      codeowners: false
+
+  # A shared library: no review team, keep its admins.
+  - match: ["pkg"]
+    reviewTeams: []
+    patchers:
+      remove-admin-collabs: false

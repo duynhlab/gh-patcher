@@ -49,14 +49,27 @@ spec:
                 {{- if hasKey .Values.env "GITHUB_TOKEN" }}
                 {{- fail "set the token through token.existingSecret, not env.GITHUB_TOKEN" }}
                 {{- end }}
+                {{- if hasKey .Values.env "CONFIG_FILE" }}
+                {{- fail "set the policy through config, not env.CONFIG_FILE" }}
+                {{- end }}
+                - name: CONFIG_FILE
+                  value: /etc/gh-patcher/gh-patcher.yaml
                 {{- range $k, $v := .Values.env }}
                 - name: {{ $k }}
                   value: {{ $v | quote }}
                 {{- end }}
+              volumeMounts:
+                - name: config
+                  mountPath: /etc/gh-patcher
+                  readOnly: true
               securityContext:
                 {{- toYaml .Values.securityContext | nindent 16 }}
               resources:
                 {{- toYaml .Values.resources | nindent 16 }}
+          volumes:
+            - name: config
+              configMap:
+                name: {{ include "gh-patcher.fullname" . }}
           {{- with .Values.nodeSelector }}
           nodeSelector:
             {{- toYaml . | nindent 12 }}

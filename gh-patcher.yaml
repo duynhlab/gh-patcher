@@ -1,0 +1,15 @@
+# Policy the Apply Rulesets workflow applies to duynhlab every night.
+# Every field and pattern is explained in examples/gh-patcher.yaml.
+
+defaults:
+  statusChecks: ["check / Test"]
+  # Required on top in a repository with dev (homelab ADR-091).
+  devModelStatusChecks:
+    - "pr-checks / validate-pr"
+    - "gitleaks / Gitleaks Scan"
+  # duyhenryer + duynhbot: the code-owner approval that is not the author
+  # (homelab #1698).
+  reviewTeams: ["platform-team"]
+
+repos:
+  - match: ["*-service", "frontend", "pkg"]

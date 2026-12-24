@@ -34,7 +34,7 @@ func NewGithubClient(conf *config.Config) GithubClient {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	ghClient := github.NewClient(oauth2.NewClient(ctx, oauth2.StaticTokenSource(
-		&oauth2.Token{AccessToken: conf.Github.Token},
+		&oauth2.Token{AccessToken: conf.Github.Token.Value()},
 	)))
 
 	return &githubClient{
