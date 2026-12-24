@@ -124,9 +124,21 @@ func ruleParams(t *testing.T, r *github.Ruleset, typ string) map[string]any {
 
 func contextsOf(t *testing.T, r *github.Ruleset) []string {
 	t.Helper()
+	checks, ok := ruleParams(t, r, "required_status_checks")["required_status_checks"].([]any)
+	if !ok {
+		t.Fatalf("%s: required_status_checks is not a list", r.Name)
+	}
 	var out []string
-	for _, c := range ruleParams(t, r, "required_status_checks")["required_status_checks"].([]any) {
-		out = append(out, c.(map[string]any)["context"].(string))
+	for _, c := range checks {
+		check, ok := c.(map[string]any)
+		if !ok {
+			t.Fatalf("%s: status check %v is not an object", r.Name, c)
+		}
+		name, ok := check["context"].(string)
+		if !ok {
+			t.Fatalf("%s: status check %v has no context", r.Name, c)
+		}
+		out = append(out, name)
 	}
 	return out
 }
@@ -174,9 +186,17 @@ func TestMainAllowsOnlyMergeCommits(t *testing.T) {
 }
 
 func toStrings(v any) []string {
+	items, ok := v.([]any)
+	if !ok {
+		return nil
+	}
 	var out []string
-	for _, s := range v.([]any) {
-		out = append(out, s.(string))
+	for _, item := range items {
+		s, ok := item.(string)
+		if !ok {
+			return nil
+		}
+		out = append(out, s)
 	}
 	return out
 }
