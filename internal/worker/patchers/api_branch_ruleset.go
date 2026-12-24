@@ -2,8 +2,6 @@ package patchers
 
 import (
 	"context"
-	"fmt"
-	"regexp"
 
 	"github.com/duynhlab/gh-patcher/config"
 	"github.com/duynhlab/gh-patcher/internal/repo"
@@ -58,34 +56,20 @@ func getApiBranchRuleset() *github.Ruleset {
 }
 
 type ApiBranchRulesetPatcher struct {
-	conf        *config.Config
-	gh          repo.GithubClient
-	repoPattern *regexp.Regexp
+	gh repo.GithubClient
 }
 
-func NewApiBranchRulesetPatcher(conf *config.Config, gh repo.GithubClient) (*ApiBranchRulesetPatcher, error) {
-	repoPattern, err := util.BuildRegexp(conf.Repo.ApiPattern)
-	if err != nil {
-		return nil, fmt.Errorf("build repo pattern / %w", err)
-	}
-
-	return &ApiBranchRulesetPatcher{
-		conf:        conf,
-		gh:          gh,
-		repoPattern: repoPattern,
-	}, nil
+func NewApiBranchRulesetPatcher(gh repo.GithubClient) *ApiBranchRulesetPatcher {
+	return &ApiBranchRulesetPatcher{gh: gh}
 }
 
 func (p *ApiBranchRulesetPatcher) Name() string {
 	return "api-branch-ruleset"
 }
 
-func (p *ApiBranchRulesetPatcher) Patch(ctx context.Context, repo *github.Repository) error {
-	if p.conf.PatchRulesetDisabled ||
-		p.conf.PatchApiRuleset.Disabled ||
-		!p.repoPattern.MatchString(repo.GetName()) {
+func (p *ApiBranchRulesetPatcher) Patch(ctx context.Context, repo *github.Repository, s config.RepoSettings) error {
+	if !s.API {
 		return nil
 	}
-
 	return p.gh.SetRepoRuleset(ctx, repo.GetOwner().GetLogin(), repo.GetName(), getApiBranchRuleset())
 }

@@ -1,0 +1,33 @@
+suite: configmap
+templates:
+  - templates/configmap.yaml
+release:
+  name: gh-patcher
+tests:
+  - it: selects no repository by default
+    asserts:
+      - isKind:
+          of: ConfigMap
+      - equal:
+          path: data["gh-patcher.yaml"]
+          value: |
+            repos: []
+
+  - it: renders the policy from config
+    set:
+      config:
+        defaults:
+          reviewTeams: [platform-team]
+        repos:
+          - match: ["*-service", "re:^api-.*$"]
+    asserts:
+      - equal:
+          path: data["gh-patcher.yaml"]
+          value: |
+            defaults:
+              reviewTeams:
+              - platform-team
+            repos:
+            - match:
+              - '*-service'
+              - re:^api-.*$

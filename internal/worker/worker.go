@@ -7,7 +7,6 @@ import (
 
 	"github.com/duynhlab/gh-patcher/config"
 	"github.com/duynhlab/gh-patcher/internal/repo"
-	"github.com/duynhlab/gh-patcher/internal/util"
 	"github.com/duynhlab/gh-patcher/internal/worker/patchers"
 	"github.com/duynhlab/gh-patcher/pkg/logger"
 	"github.com/google/go-github/v56/github"
@@ -87,15 +86,6 @@ func (w *worker) start(ctx context.Context) error {
 		},
 	}
 
-	excludeRx, err := util.BuildRegexp(w.conf.Repo.ExcludePattern)
-	if err != nil {
-		return fmt.Errorf("build exclude regexp / %w", err)
-	}
-	includeRx, err := util.BuildRegexp(w.conf.Repo.Pattern)
-	if err != nil {
-		return fmt.Errorf("build include regexp / %w", err)
-	}
-
 	for {
 		log.Infof("Fetching repositories (page %d)", opt.Page)
 		repos, resp, err := w.gh.ListOrgRepos(ctx, w.conf.Github.Org, opt)
@@ -109,22 +99,22 @@ func (w *worker) start(ctx context.Context) error {
 				log.Infof("Skipping archived repository %s (index %d)", repo.GetName(), index)
 				continue
 			}
-			if excludeRx.MatchString(repo.GetName()) {
-				log.Infof("Skipping repository %s matching exclude pattern (index %d)", repo.GetName(), index)
+			settings, selected := w.conf.Policy.Resolve(repo.GetName())
+			if !selected {
+				log.Infof("Skipping repository %s: no rule selects it (index %d)", repo.GetName(), index)
 				continue
 			}
-			if !includeRx.MatchString(repo.GetName()) {
-				log.Infof("Skipping repository %s not matching include pattern (index %d)", repo.GetName(), index)
-				continue
-			}
-			if w.conf.Repo.MinAge > time.Since(repo.GetCreatedAt().Time) {
+			if w.conf.Policy.MinAge > time.Since(repo.GetCreatedAt().Time) {
 				log.Infof("Skipping repository %s created at %s (index %d)", repo.GetName(), repo.GetCreatedAt(), index)
 				continue
 			}
 
 			log.Infof("Checking repository %s (index %d)", repo.GetName(), index)
 			for _, patcher := range w.patchers {
-				if err := patcher.Patch(ctx, repo); err != nil {
+				if !settings.Enabled(patcher.Name()) {
+					continue
+				}
+				if err := patcher.Patch(ctx, repo, settings); err != nil {
 					if !w.conf.ContinueOnError {
 						return fmt.Errorf("patch %s / %w", patcher.Name(), err)
 					}

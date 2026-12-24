@@ -65,11 +65,14 @@ func (f *fakeGH) HasBranch(context.Context, string, string, string) (bool, error
 
 var _ repo.GithubClient = (*fakeGH)(nil)
 
-func testConfig() *config.Config {
+func testConfig(t *testing.T, policy string) *config.Config {
+	t.Helper()
 	conf := &config.Config{ContinueOnError: true}
-	conf.Repo.Pattern = "svc-.* sandbox"
-	conf.Repo.ExcludePattern = "sandbox"
-	conf.Repo.ApiPattern = "^$"
+	p, err := config.ParsePolicy([]byte(policy))
+	if err != nil {
+		t.Fatal(err)
+	}
+	conf.Policy = p
 	conf.Repo.ListPerPage = 3
 	conf.Repo.ListFromPage = 1
 	return conf
@@ -110,9 +113,15 @@ func run(t *testing.T, conf *config.Config, gh *fakeGH) int {
 	return sig.ExitCode
 }
 
+const testPolicy = `
+exclude: ["sandbox"]
+repos:
+  - match: ["svc-*", "sandbox"]
+`
+
 func TestWorkerPatchesMatchedRepos(t *testing.T) {
 	gh := &fakeGH{}
-	if code := run(t, testConfig(), gh); code != 0 {
+	if code := run(t, testConfig(t, testPolicy), gh); code != 0 {
 		t.Fatalf("exit code = %d, want 0", code)
 	}
 	// svc-old is archived, sandbox is excluded, other does not match.
@@ -135,7 +144,7 @@ func TestWorkerExitCode(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			conf := testConfig()
+			conf := testConfig(t, testPolicy)
 			conf.ContinueOnError = tt.continueOnError
 			if code := run(t, conf, tt.gh); code != 1 {
 				t.Errorf("exit code = %d, want 1", code)
@@ -147,22 +156,18 @@ func TestWorkerExitCode(t *testing.T) {
 	}
 }
 
-func TestWorkerBadPattern(t *testing.T) {
-	for _, field := range []string{"include", "exclude"} {
-		t.Run(field, func(t *testing.T) {
-			conf := testConfig()
-			if field == "include" {
-				conf.Repo.Pattern = "("
-			} else {
-				conf.Repo.ExcludePattern = "("
-			}
-			gh := &fakeGH{}
-			if code := run(t, conf, gh); code != 1 {
-				t.Errorf("exit code = %d, want 1", code)
-			}
-			if len(gh.patched) != 0 {
-				t.Errorf("patched = %v, want none", gh.patched)
-			}
-		})
+// A rule can turn a patcher off for the repositories it matches.
+func TestWorkerSkipsDisabledPatcher(t *testing.T) {
+	gh := &fakeGH{}
+	conf := testConfig(t, testPolicy+`
+  - match: ["svc-b"]
+    patchers:
+      release-tag-ruleset: false
+`)
+	if code := run(t, conf, gh); code != 0 {
+		t.Fatalf("exit code = %d, want 0", code)
+	}
+	if want := []string{"svc-a"}; !slices.Equal(gh.patched, want) {
+		t.Errorf("patched = %v, want %v", gh.patched, want)
 	}
 }

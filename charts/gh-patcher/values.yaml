@@ -23,7 +23,15 @@ token:
 env:
   GITHUB_ORG: duynhlab
   DRY_RUN: "true"
-  REPO_PATTERN: ".*"
+
+# The policy: which repositories to patch and how. It is rendered into a
+# ConfigMap and read through CONFIG_FILE. Every field and pattern is in
+# examples/gh-patcher.yaml of the source repository. With no rule, no
+# repository is patched.
+config:
+  repos: []
+  # repos:
+  #   - match: ["*-service", "frontend", "re:^api-.*$"]
 
 # A run patches every repository once; a failed run is retried by the next
 # schedule, not by the Job, so a half-applied run is not repeated at once.

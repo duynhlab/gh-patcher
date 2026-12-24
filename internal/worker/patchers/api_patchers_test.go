@@ -66,9 +66,15 @@ func apiRepo(name string) *github.Repository {
 func apiConfig() *config.Config {
 	conf := &config.Config{}
 	conf.Github.Org = "org"
-	conf.Repo.ApiPattern = "api-.*"
-	conf.AddApiCollabs.Teams = []string{"team-a", "team-b"}
 	return conf
+}
+
+// apiSettings are the settings of an API repository with every patcher on.
+func apiSettings() config.RepoSettings {
+	s := settings(nil)
+	s.API = true
+	s.APITeams = []string{"team-a", "team-b"}
+	return s
 }
 
 func TestApiBranchRulesetRequiresThreeApprovals(t *testing.T) {
@@ -93,29 +99,21 @@ func TestApiBranchRulesetRequiresThreeApprovals(t *testing.T) {
 func TestApiBranchRulesetPatch(t *testing.T) {
 	tests := []struct {
 		name    string
-		repo    string
-		mutate  func(*config.Config)
+		api     bool
 		gh      *apiGH
 		want    int
 		wantErr bool
 	}{
-		{name: "api repository", repo: "api-orders", gh: &apiGH{}, want: 1},
-		{name: "other repository", repo: "orders", gh: &apiGH{}},
-		{name: "all rulesets disabled", repo: "api-orders", mutate: func(c *config.Config) { c.PatchRulesetDisabled = true }, gh: &apiGH{}},
-		{name: "api ruleset disabled", repo: "api-orders", mutate: func(c *config.Config) { c.PatchApiRuleset.Disabled = true }, gh: &apiGH{}},
-		{name: "api failure", repo: "api-orders", gh: &apiGH{failRuleset: true}, wantErr: true},
+		{name: "api repository", api: true, gh: &apiGH{}, want: 1},
+		{name: "other repository", gh: &apiGH{}},
+		{name: "api failure", api: true, gh: &apiGH{failRuleset: true}, wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			conf := apiConfig()
-			if tt.mutate != nil {
-				tt.mutate(conf)
-			}
-			p, err := NewApiBranchRulesetPatcher(conf, tt.gh)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := p.Patch(context.Background(), apiRepo(tt.repo)); (err != nil) != tt.wantErr {
+			s := apiSettings()
+			s.API = tt.api
+			err := NewApiBranchRulesetPatcher(tt.gh).Patch(context.Background(), apiRepo("api-orders"), s)
+			if (err != nil) != tt.wantErr {
 				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
 			}
 			if len(tt.gh.rulesets) != tt.want {
@@ -130,32 +128,25 @@ func TestAddApiCollabsPatch(t *testing.T) {
 	codeowners := map[string][]string{"*": {"@org/team-a", "@org/team-b"}}
 	tests := []struct {
 		name       string
-		repo       string
-		mutate     func(*config.Config)
+		mutate     func(*config.RepoSettings)
 		gh         *apiGH
 		wantTeams  []string
 		wantOwners map[string][]string
 		wantErr    bool
 	}{
-		{name: "api repository", repo: "api-orders", gh: &apiGH{}, wantTeams: bothTeams, wantOwners: codeowners},
-		{name: "other repository", repo: "orders", gh: &apiGH{}},
-		{name: "patcher disabled", repo: "api-orders", mutate: func(c *config.Config) { c.AddApiCollabs.Disabled = true }, gh: &apiGH{}},
-		{name: "collaborators disabled", repo: "api-orders", mutate: func(c *config.Config) { c.PatchCollabsDisabled = true }, gh: &apiGH{}, wantOwners: codeowners},
-		{name: "codeowners disabled", repo: "api-orders", mutate: func(c *config.Config) { c.PatchCodeownersDisabled = true }, gh: &apiGH{}, wantTeams: bothTeams},
-		{name: "team fails", repo: "api-orders", gh: &apiGH{failTeam: true}, wantErr: true},
-		{name: "codeowners fails", repo: "api-orders", gh: &apiGH{failOwners: true}, wantTeams: bothTeams, wantErr: true},
+		{name: "api repository", gh: &apiGH{}, wantTeams: bothTeams, wantOwners: codeowners},
+		{name: "other repository", mutate: func(s *config.RepoSettings) { s.API = false }, gh: &apiGH{}},
+		{name: "codeowners disabled", mutate: func(s *config.RepoSettings) { s.Patchers["codeowners"] = false }, gh: &apiGH{}, wantTeams: bothTeams},
+		{name: "team fails", gh: &apiGH{failTeam: true}, wantErr: true},
+		{name: "codeowners fails", gh: &apiGH{failOwners: true}, wantTeams: bothTeams, wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			conf := apiConfig()
+			s := apiSettings()
 			if tt.mutate != nil {
-				tt.mutate(conf)
+				tt.mutate(&s)
 			}
-			p, err := NewAddApiCollabsPatcher(conf, tt.gh)
-			if err != nil {
-				t.Fatal(err)
-			}
-			err = p.Patch(context.Background(), apiRepo(tt.repo))
+			err := NewAddApiCollabsPatcher(apiConfig(), tt.gh).Patch(context.Background(), apiRepo("api-orders"), s)
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
 			}
@@ -172,37 +163,19 @@ func TestAddApiCollabsPatch(t *testing.T) {
 	}
 }
 
-func TestApiPatchersRejectBadPattern(t *testing.T) {
-	conf := apiConfig()
-	conf.Repo.ApiPattern = "("
-	if _, err := NewApiBranchRulesetPatcher(conf, nil); err == nil {
-		t.Error("api ruleset patcher accepted a bad pattern")
-	}
-	if _, err := NewAddApiCollabsPatcher(conf, nil); err == nil {
-		t.Error("api collabs patcher accepted a bad pattern")
-	}
-}
-
 func TestRemoveAdminCollabsPatch(t *testing.T) {
 	tests := []struct {
 		name    string
-		mutate  func(*config.Config)
 		gh      *apiGH
 		want    int
 		wantErr bool
 	}{
 		{name: "removes", gh: &apiGH{}, want: 1},
-		{name: "collaborators disabled", mutate: func(c *config.Config) { c.PatchCollabsDisabled = true }, gh: &apiGH{}},
-		{name: "patcher disabled", mutate: func(c *config.Config) { c.RemoveAdminCollabs.Disabled = true }, gh: &apiGH{}},
 		{name: "api failure", gh: &apiGH{failRemove: true}, wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			conf := apiConfig()
-			if tt.mutate != nil {
-				tt.mutate(conf)
-			}
-			err := NewRemoveAdminCollabsPatcher(conf, tt.gh).Patch(context.Background(), apiRepo("svc"))
+			err := NewRemoveAdminCollabsPatcher(tt.gh).Patch(context.Background(), apiRepo("svc"), settings(nil))
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
 			}

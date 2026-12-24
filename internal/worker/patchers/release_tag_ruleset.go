@@ -43,21 +43,17 @@ func getReleaseTagRuleset() *github.Ruleset {
 }
 
 type ReleaseTagRulesetPatcher struct {
-	conf *config.Config
-	gh   repo.GithubClient
+	gh repo.GithubClient
 }
 
-func NewReleaseTagRulesetPatcher(conf *config.Config, gh repo.GithubClient) *ReleaseTagRulesetPatcher {
-	return &ReleaseTagRulesetPatcher{conf: conf, gh: gh}
+func NewReleaseTagRulesetPatcher(gh repo.GithubClient) *ReleaseTagRulesetPatcher {
+	return &ReleaseTagRulesetPatcher{gh: gh}
 }
 
 func (p *ReleaseTagRulesetPatcher) Name() string {
 	return "release-tag-ruleset"
 }
 
-func (p *ReleaseTagRulesetPatcher) Patch(ctx context.Context, repo *github.Repository) error {
-	if p.conf.PatchRulesetDisabled {
-		return nil
-	}
+func (p *ReleaseTagRulesetPatcher) Patch(ctx context.Context, repo *github.Repository, _ config.RepoSettings) error {
 	return p.gh.SetRepoRuleset(ctx, repo.GetOwner().GetLogin(), repo.GetName(), getReleaseTagRuleset())
 }

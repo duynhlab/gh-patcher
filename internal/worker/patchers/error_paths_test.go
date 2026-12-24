@@ -50,20 +50,17 @@ func testRepo() *github.Repository {
 
 func TestReleaseTagRulesetPatch(t *testing.T) {
 	tests := []struct {
-		name     string
-		disabled bool
-		gh       *failingGH
-		wantErr  bool
-		want     []string
+		name    string
+		gh      *failingGH
+		wantErr bool
+		want    []string
 	}{
 		{name: "applies the tag ruleset", gh: &failingGH{}, want: []string{ReleaseTagRuleset}},
-		{name: "rulesets disabled", disabled: true, gh: &failingGH{}},
 		{name: "api failure", gh: &failingGH{rulesetErr: errAPI}, wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			conf := &config.Config{PatchRulesetDisabled: tt.disabled}
-			err := NewReleaseTagRulesetPatcher(conf, tt.gh).Patch(context.Background(), testRepo())
+			err := NewReleaseTagRulesetPatcher(tt.gh).Patch(context.Background(), testRepo(), settings(t))
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
 			}
@@ -76,19 +73,16 @@ func TestReleaseTagRulesetPatch(t *testing.T) {
 
 func TestStandardBranchRulesetErrors(t *testing.T) {
 	tests := []struct {
-		name     string
-		disabled bool
-		gh       *failingGH
-		wantErr  error
+		name    string
+		gh      *failingGH
+		wantErr error
 	}{
-		{name: "rulesets disabled", disabled: true, gh: &failingGH{branchErr: errAPI}},
 		{name: "dev lookup fails", gh: &failingGH{branchErr: errAPI}, wantErr: errAPI},
 		{name: "ruleset write fails", gh: &failingGH{rulesetErr: errAPI}, wantErr: errAPI},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			conf := &config.Config{PatchRulesetDisabled: tt.disabled}
-			err := NewStandardBranchRulesetPatcher(conf, tt.gh).Patch(context.Background(), testRepo())
+			err := NewStandardBranchRulesetPatcher(tt.gh).Patch(context.Background(), testRepo(), settings(t))
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("err = %v, want %v", err, tt.wantErr)
 			}
@@ -100,11 +94,10 @@ func TestStandardBranchRulesetErrors(t *testing.T) {
 }
 
 func TestReviewTeamsSkipsBlankAndStopsOnError(t *testing.T) {
-	conf := &config.Config{}
-	conf.ReviewTeams.Teams = []string{"", "platform-team"}
+	s := settings(t, "    reviewTeams: [\"\", platform-team]\n")
 
 	ok := &failingGH{}
-	if err := NewReviewTeamsPatcher(conf, ok).Patch(context.Background(), testRepo()); err != nil {
+	if err := NewReviewTeamsPatcher(ok).Patch(context.Background(), testRepo(), s); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(ok.teams, []string{"platform-team"}) {
@@ -112,35 +105,29 @@ func TestReviewTeamsSkipsBlankAndStopsOnError(t *testing.T) {
 	}
 
 	failed := &failingGH{teamErr: errAPI}
-	if err := NewReviewTeamsPatcher(conf, failed).Patch(context.Background(), testRepo()); !errors.Is(err, errAPI) {
+	if err := NewReviewTeamsPatcher(failed).Patch(context.Background(), testRepo(), s); !errors.Is(err, errAPI) {
 		t.Errorf("err = %v, want %v", err, errAPI)
 	}
 }
 
-// The worker logs a failure by patcher name, so each name must be unique.
-func TestPatcherNamesAreUnique(t *testing.T) {
-	conf := &config.Config{}
-	conf.Repo.ApiPattern = ".*"
-	apiRuleset, err := NewApiBranchRulesetPatcher(conf, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	apiCollabs, err := NewAddApiCollabsPatcher(conf, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+// The worker logs a failure by patcher name and a policy turns a patcher
+// off by it, so each name must be unique and known to the policy.
+func TestPatcherNamesAreUniqueAndKnown(t *testing.T) {
 	all := []Patcher{
-		NewRemoveAdminCollabsPatcher(conf, nil),
-		NewStandardBranchRulesetPatcher(conf, nil),
-		NewReleaseTagRulesetPatcher(conf, nil),
-		apiRuleset,
-		apiCollabs,
-		NewReviewTeamsPatcher(conf, nil),
+		NewRemoveAdminCollabsPatcher(nil),
+		NewStandardBranchRulesetPatcher(nil),
+		NewReleaseTagRulesetPatcher(nil),
+		NewApiBranchRulesetPatcher(nil),
+		NewAddApiCollabsPatcher(&config.Config{}, nil),
+		NewReviewTeamsPatcher(nil),
 	}
 	seen := map[string]bool{}
 	for _, p := range all {
 		if p.Name() == "" || seen[p.Name()] {
 			t.Errorf("patcher name %q is empty or repeated", p.Name())
+		}
+		if !slices.Contains(config.PatcherNames, p.Name()) {
+			t.Errorf("patcher %q is not in config.PatcherNames", p.Name())
 		}
 		seen[p.Name()] = true
 	}

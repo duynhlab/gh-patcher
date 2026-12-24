@@ -116,38 +116,28 @@ func getMainBranchRuleset(contexts []string) *github.Ruleset {
 }
 
 type StandardBranchRulesetPatcher struct {
-	conf     *config.Config
 	rulesets repo.GithubClient
 }
 
-func NewStandardBranchRulesetPatcher(
-	conf *config.Config,
-	rulesets repo.GithubClient,
-) *StandardBranchRulesetPatcher {
-	return &StandardBranchRulesetPatcher{
-		conf:     conf,
-		rulesets: rulesets,
-	}
+func NewStandardBranchRulesetPatcher(rulesets repo.GithubClient) *StandardBranchRulesetPatcher {
+	return &StandardBranchRulesetPatcher{rulesets: rulesets}
 }
 
 func (p *StandardBranchRulesetPatcher) Name() string {
 	return "standard-branch-ruleset"
 }
 
-func (p *StandardBranchRulesetPatcher) Patch(ctx context.Context, repo *github.Repository) error {
-	if p.conf.PatchRulesetDisabled {
-		return nil
-	}
+func (p *StandardBranchRulesetPatcher) Patch(ctx context.Context, repo *github.Repository, s config.RepoSettings) error {
 	owner, name := repo.GetOwner().GetLogin(), repo.GetName()
 	hasDev, err := p.rulesets.HasBranch(ctx, owner, name, "dev")
 	if err != nil {
 		return err
 	}
-	contexts := p.conf.PatchStandardRuleset.StatusCheckContexts
+	contexts := s.StatusChecks
 	if hasDev {
 		// The dev/main rules live in pr-checks; required, they block a
 		// merge instead of only turning red.
-		contexts = append(slices.Clone(contexts), p.conf.PatchStandardRuleset.DevModelStatusCheckContexts...)
+		contexts = append(slices.Clone(contexts), s.DevModelStatusChecks...)
 	}
 	if err := p.rulesets.SetRepoRuleset(ctx, owner, name, getStandardBranchRuleset(contexts, hasDev)); err != nil {
 		return err
