@@ -63,7 +63,7 @@ jobs:
 
   docker-sign:
     needs: [build]
-    uses: duynhlab/gha-workflows/.github/workflows/docker-sign.yml@b585c49eeb9a0e687834eaa949f6d3936c00b057 # main
+    uses: duynhlab/gha-workflows/.github/workflows/docker-sign.yml@c688274f6de019e5b892473e0840454a1b500bb9 # main
     with:
       tags: ${{ needs.build.outputs.tags }}
       digest: ${{ needs.build.outputs.digest }}
