@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -100,7 +101,7 @@ func (c *githubClient) AddCollabTeam(ctx context.Context, owner, repo, team, per
 		Permission: permission,
 	})
 	if err != nil {
-		return fmt.Errorf("failed to add team: %v", err)
+		return fmt.Errorf("failed to add team: %w", err)
 	}
 
 	c.log.Infof("Added team %s to repository %s", team, repo)
@@ -114,7 +115,7 @@ func (c *githubClient) removeCollab(ctx context.Context, owner, repo, collabName
 	}
 	_, err := c.client.Repositories.RemoveCollaborator(ctx, owner, repo, collabName)
 	if err != nil {
-		return fmt.Errorf("failed to remove: %v", err)
+		return fmt.Errorf("failed to remove: %w", err)
 	}
 
 	c.log.Infof("Removed collaborator %s from repository %s", collabName, repo)
@@ -191,7 +192,8 @@ func (c *githubClient) PatchCodeowners(ctx context.Context, owner, repo, branch 
 	})
 	if err != nil {
 		// check if err is not found
-		if v, ok := err.(*github.ErrorResponse); ok && v.Response.StatusCode == 404 {
+		var v *github.ErrorResponse
+		if errors.As(err, &v) && v.Response.StatusCode == 404 {
 			return c.createCodeowners(ctx, owner, repo, branch, codeowners)
 		}
 		return fmt.Errorf("get contents / %w", err)

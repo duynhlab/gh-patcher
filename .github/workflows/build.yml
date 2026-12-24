@@ -15,6 +15,7 @@ jobs:
     with:
       language: go
       command-test: 'go build ./... && go test -race -coverprofile=coverage.out ./...'
+      lint: true
     permissions:
       contents: read
 

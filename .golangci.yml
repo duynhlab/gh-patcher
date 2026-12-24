@@ -1,0 +1,59 @@
+version: "2"
+
+# The service fleet's rule set, without the span and SQL linters: this tool
+# opens no spans and runs no SQL.
+run:
+  timeout: 5m
+  tests: true
+  relative-path-mode: gomod
+  modules-download-mode: readonly
+
+linters:
+  default: none
+  enable:
+    - errcheck
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+    - bodyclose
+    - durationcheck
+    - errorlint
+    - nilerr
+    - nilnesserr
+    - noctx
+    - wastedassign
+    - asciicheck
+    - bidichk
+    - gosec
+    - gocritic
+    - misspell
+    - nakedret
+    - nolintlint
+    - unconvert
+    - whitespace
+    - testifylint
+
+  settings:
+    errcheck:
+      # An unchecked type assertion panics instead of returning an error.
+      check-type-assertions: true
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+
+  exclusions:
+    generated: strict
+    rules:
+      - path: _test\.go
+        linters:
+          - gosec
+          - noctx
+
+formatters:
+  enable:
+    - goimports
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
