@@ -76,7 +76,7 @@ jobs:
     # After build: a tag whose image step failed publishes no release.
     needs: [check, sonar, build]
     if: startsWith(github.ref, 'refs/tags/v')
-    uses: duynhlab/gha-workflows/.github/workflows/goreleaser.yml@b585c49eeb9a0e687834eaa949f6d3936c00b057 # main
+    uses: duynhlab/gha-workflows/.github/workflows/goreleaser.yml@c688274f6de019e5b892473e0840454a1b500bb9 # main
     permissions:
       contents: write
       id-token: write
