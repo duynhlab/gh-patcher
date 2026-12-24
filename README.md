@@ -1,7 +1,9 @@
 # gh-patcher
 
-Keeps every repository of a GitHub organization on the same branch
-protection, release-tag protection and review policy, from one policy file.
+Central repository governance for a GitHub organization on the **Free**
+plan: one policy file keeps every repository on the same branch protection,
+release-tag protection and review policy, without paying for the Team or
+Enterprise plan that organization rulesets require.
 
 ## Why
 
@@ -11,10 +13,10 @@ by name pattern or custom property, need GitHub Team or Enterprise. Set by
 hand, the repositories drift: a new one starts unprotected, a required check
 is renamed in one place, an admin is added for a fix and never removed.
 
-gh-patcher writes the repository rulesets and team grants the policy file
-decides to every repository it selects, every night. It gives a Free
-organization what organization rulesets give a paid one, plus what they do
-not cover:
+gh-patcher centralizes that without a paid plan. It writes the repository
+rulesets and team grants the policy file decides to every repository it
+selects, every night, so a Free organization gets what organization
+rulesets give a paid one, plus what they do not cover:
 
 | | Organization rulesets (Team, Enterprise) | gh-patcher |
 |---|---|---|
