@@ -1,5 +1,5 @@
 image:
-  repository: ghcr.io/duynhlab/gh-patcher
+  repository: ghcr.io/duynhlab/gh-patcher/gh-patcher
   # Defaults to the chart appVersion.
   tag: ""
   pullPolicy: IfNotPresent

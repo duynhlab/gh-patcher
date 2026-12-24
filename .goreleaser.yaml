@@ -1,0 +1,54 @@
+# Builds the gh-patcher binaries for a v* tag; gha-workflows goreleaser.yml
+# runs it. Same layout as the service repositories: tar.gz per platform, one
+# checksums.txt and a keyless cosign bundle over it.
+version: 2
+
+project_name: gh-patcher
+
+builds:
+  - id: gh-patcher
+    main: .
+    binary: bin/gh-patcher
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - formats: [tar.gz]
+    # gh-patcher-<version>-<os>-<arch>.tar.gz, containing bin/gh-patcher
+    name_template: "{{ .ProjectName }}-{{ .Version }}-{{ .Os }}-{{ .Arch }}"
+
+checksum:
+  name_template: "checksums.txt"
+
+# Verify:
+#   cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json \
+#     --certificate-identity-regexp '.../goreleaser.yml@.*' \
+#     --certificate-oidc-issuer https://token.actions.githubusercontent.com
+signs:
+  - cmd: cosign
+    artifacts: checksum
+    output: true
+    signature: "${artifact}.sigstore.json"
+    args:
+      - sign-blob
+      - "--yes"
+      - "--bundle=${signature}"
+      - "${artifact}"
+
+changelog:
+  use: github
+
+release:
+  replace_existing_artifacts: true
+  mode: replace

@@ -29,19 +29,19 @@ tests:
           path: spec.jobTemplate.spec.template.spec.restartPolicy
           value: Never
 
-  - it: tags the image with v<appVersion> unless a tag is set
+  - it: tags the image with the appVersion unless a tag is set
     asserts:
       - equal:
           path: spec.jobTemplate.spec.template.spec.containers[0].image
-          value: ghcr.io/duynhlab/gh-patcher:v1.1.0
+          value: ghcr.io/duynhlab/gh-patcher/gh-patcher:1.1.0
 
   - it: uses the tag that is set
     set:
-      image.tag: v9.9.9
+      image.tag: 9.9.9
     asserts:
       - equal:
           path: spec.jobTemplate.spec.template.spec.containers[0].image
-          value: ghcr.io/duynhlab/gh-patcher:v9.9.9
+          value: ghcr.io/duynhlab/gh-patcher/gh-patcher:9.9.9
 
   - it: reads the token from the existing secret
     set:

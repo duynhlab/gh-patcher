@@ -2,3 +2,5 @@
 main
 .vscode
 coverage.out
+/gh-patcher
+/dist/
